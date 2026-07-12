@@ -14,7 +14,7 @@ use crate::utils::centered_rect;
 pub mod feed;
 pub mod home;
 pub mod anime;
-pub mod reader;
+pub mod player;
 pub mod search;
 
 pub trait Component {

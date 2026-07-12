@@ -14,7 +14,6 @@ pub mod cache;
 pub mod database;
 pub mod error_log;
 pub mod html_parser;
-pub mod anime_downloader;
 pub mod anime_provider;
 pub mod migration;
 pub mod release_notifier;

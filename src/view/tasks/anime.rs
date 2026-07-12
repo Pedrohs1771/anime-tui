@@ -6,11 +6,6 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::backend::AppDirectories;
 use crate::backend::error_log::write_to_error_log;
-use crate::backend::anime_downloader::cbz_downloader::CbzDownloader;
-use crate::backend::anime_downloader::epub_downloader::EpubDownloader;
-use crate::backend::anime_downloader::pdf_downloader::PdfDownloader;
-use crate::backend::anime_downloader::raw_images::RawImagesDownloader;
-use crate::backend::anime_downloader::{EpisodeToDownloadSanitized, AnimeDownloader};
 use crate::backend::anime_provider::{Episode, Languages, AnimePageProvider};
 use crate::backend::tracker::{AnimeTracker, track_anime};
 use crate::common::format_error_message_tracking_reading_history;
@@ -40,88 +35,8 @@ fn get_download_delay(total_episodes: usize) -> u64 {
 }
 
 pub async fn download_all_episodes<T: AnimePageProvider>(args: DownloadAllEpisodes<T>) {
-    let get_all_episodes_response = args.client.get_all_episodes(&args.anime_id, args.lang).await;
-
-    match get_all_episodes_response {
-        Ok(episodes) => {
-            let total_episodes = episodes.len();
-
-            args.tx.send(AnimePageEvents::StartDownloadProgress(total_episodes as f64)).ok();
-
-            let download_episode_delay = get_download_delay(total_episodes);
-
-            for episode in episodes {
-                let anime_id = args.anime_id.clone();
-                let anime_id_safe_for_download = args.anime_id_safe_for_download.clone();
-                let anime_title = args.anime_title.clone();
-                let client = Arc::clone(&args.client);
-                let inner_tx = args.tx.clone();
-
-                sleep(Duration::from_secs(download_episode_delay));
-                tokio::spawn(async move {
-                    let episode_pages_response = client
-                        .get_episode_pages(&episode.id, &anime_id, args.config.image_quality, |_, _| {})
-                        .await;
-                    match episode_pages_response {
-                        Ok(pages) => {
-                            let original_episode_title = episode.title.clone();
-                            let episode_id = episode.id.clone();
-                            let episode_to_download: EpisodeToDownloadSanitized = EpisodeToDownloadSanitized {
-                                episode_id: episode.id_safe_for_download,
-                                anime_id: anime_id_safe_for_download,
-                                anime_title: anime_title.into(),
-                                episode_title: episode.title.into(),
-                                episode_number: episode.episode_number,
-                                installment_number: episode.installment_number,
-                                language: args.lang,
-                                scanlator: episode.scanlator.unwrap_or_default().into(),
-                                download_type: args.config.download_type,
-                                pages,
-                            };
-
-                            let downloader: &dyn AnimeDownloader = match args.config.download_type {
-                                DownloadType::Cbz => &CbzDownloader::new(),
-                                DownloadType::Raw => &RawImagesDownloader::new(),
-                                DownloadType::Epub => &EpubDownloader::new(),
-                                DownloadType::Pdf => &PdfDownloader::new(),
-                            };
-
-                            let download_result = downloader
-                                .save_episode_in_file_system(&AppDirectories::AnimeDownloads.get_full_path(), episode_to_download);
-
-                            if let Err(e) = download_result {
-                                write_to_error_log(
-                                    format!("failed to download episode : {original_episode_title}, details about the error : {e}")
-                                        .into(),
-                                );
-                            }
-
-                            inner_tx.send(AnimePageEvents::SetDownloadAllEpisodesProgress).ok();
-                            inner_tx
-                                .send(AnimePageEvents::SaveEpisodeDownloadStatus(episode_id, original_episode_title))
-                                .ok();
-                        },
-                        Err(e) => {
-                            write_to_error_log(
-                                format!("failed to download episode : {}, details about the error : {e}", episode.title).into(),
-                            );
-                            inner_tx.send(AnimePageEvents::SetDownloadAllEpisodesProgress).ok();
-                        },
-                    }
-                });
-            }
-        },
-        Err(e) => {
-            args.tx.send(AnimePageEvents::DownloadAllEpisodesError).ok();
-            write_to_error_log(
-                format!(
-                    "could not get all episode for anime {} with id {} more details about the error: \n{e}",
-                    args.anime_title, args.anime_id
-                )
-                .into(),
-            );
-        },
-    }
+    // Download logic removed for player MVP
+    args.tx.send(AnimePageEvents::DownloadAllEpisodesError).ok();
 }
 
 #[derive(Debug)]
@@ -137,84 +52,8 @@ pub struct DownloadSingleEpisode<T: AnimePageProvider, S: AnimeTracker> {
 }
 
 pub async fn download_single_episode<T: AnimePageProvider, S: AnimeTracker>(args: DownloadSingleEpisode<T, S>) {
-    let sender_report_progress = args.tx.clone();
-    let pages_bytes = args
-        .client
-        .get_episode_pages(&args.episode.id, &args.anime_id, args.config.image_quality, move |percentage, episode_id| {
-            sender_report_progress
-                .send(AnimePageEvents::SetDownloadProgress(percentage, episode_id.to_string()))
-                .ok();
-        })
-        .await;
-
-    let tx = args.tx;
-    match pages_bytes {
-        Ok(pages) => {
-            let original_episode_title = args.episode.title.clone();
-            let episode_id = args.episode.id.clone();
-            let episode_number = args.episode.episode_number.clone();
-            let installment_number = args.episode.installment_number.clone();
-            let anime_title_copy = args.anime_title.clone();
-            let episode_to_download: EpisodeToDownloadSanitized = EpisodeToDownloadSanitized {
-                episode_id: args.episode.id_safe_for_download,
-                anime_id: args.anime_id_safe_for_download,
-                anime_title: args.anime_title.into(),
-                episode_title: args.episode.title.into(),
-                episode_number: args.episode.episode_number,
-                installment_number: args.episode.installment_number,
-                language: args.episode.language,
-                scanlator: args.episode.scanlator.unwrap_or_default().into(),
-                download_type: args.config.download_type,
-                pages,
-            };
-            if args.config.track_reading_when_download {
-                // clone episode title so that it can be used inside `track_anime` error
-                // closure
-                let episode_title_error = original_episode_title.clone();
-                track_anime(
-                    args.anime_tracker,
-                    anime_title_copy.clone(),
-                    // This conversion is needed so that we take into account episodes
-                    // like 1.2, 10.1 etc
-                    episode_number.parse::<f64>().unwrap_or(0.0) as u32,
-                    installment_number.and_then(|vol| vol.parse().ok()),
-                    move |error| {
-                        write_to_error_log(
-                            format_error_message_tracking_reading_history(
-                                episode_title_error.clone(),
-                                anime_title_copy.clone(),
-                                error,
-                            )
-                            .into(),
-                        );
-                    },
-                );
-            }
-
-            let downloader: &dyn AnimeDownloader = match args.config.download_type {
-                DownloadType::Cbz => &CbzDownloader::new(),
-                DownloadType::Raw => &RawImagesDownloader::new(),
-                DownloadType::Epub => &EpubDownloader::new(),
-                DownloadType::Pdf => &PdfDownloader::new(),
-            };
-
-            match downloader.save_episode_in_file_system(&AppDirectories::AnimeDownloads.get_full_path(), episode_to_download) {
-                Ok(()) => {
-                    tx.send(AnimePageEvents::SaveEpisodeDownloadStatus(episode_id.clone(), original_episode_title))
-                        .ok();
-                    tx.send(AnimePageEvents::EpisodeFinishedDownloading(episode_id)).ok();
-                },
-                Err(e) => {
-                    write_to_error_log(e.into());
-                    tx.send(AnimePageEvents::DownloadError(episode_id)).ok();
-                },
-            };
-        },
-        Err(e) => {
-            write_to_error_log(e.into());
-            tx.send(AnimePageEvents::DownloadError(args.episode.id)).ok();
-        },
-    }
+    // Download logic removed for player MVP
+    args.tx.send(AnimePageEvents::DownloadError(args.episode.id)).ok();
 }
 
 #[cfg(test)]

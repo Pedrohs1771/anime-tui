@@ -12,7 +12,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use self::feed::Feed;
 use self::home::Home;
 use self::anime::AnimePage;
-use self::reader::AnimeReader;
+use self::player::AnimePlayer;
 use self::search::{InputMode, SearchPage};
 use super::widgets::Component;
 use crate::backend::anime_provider::{EpisodeToRead, ListOfEpisodes, Anime, AnimeProvider, AnimeProviders, Pagination};
@@ -51,7 +51,7 @@ where
     pub state: AppState,
     pub current_tab: SelectedPage,
     pub anime_page: Option<AnimePage<T, S>>,
-    pub anime_reader_page: Option<AnimeReader<T, S>>,
+    pub anime_player_page: Option<AnimePlayer<S>>,
     pub search_page: SearchPage<T, S>,
     pub home_page: Home<T>,
     pub feed_page: Feed<T>,
@@ -72,8 +72,8 @@ where
     type Actions = Action;
 
     fn render(&mut self, area: Rect, frame: &mut Frame<'_>) {
-        if self.anime_reader_page.is_some() && self.current_tab == SelectedPage::ReaderTab {
-            self.anime_reader_page.as_mut().unwrap().render(area, frame);
+        if self.anime_player_page.is_some() && self.current_tab == SelectedPage::PlayerTab {
+            self.anime_player_page.as_mut().unwrap().render(area, frame);
         } else {
             let main_layout = Layout::vertical([Constraint::Percentage(6), Constraint::Percentage(94)]);
 
@@ -105,8 +105,8 @@ where
             Events::Error(message) => self.display_error_message(message),
 
             Events::GoBackAnimePage => {
-                if self.current_tab == SelectedPage::ReaderTab && self.anime_reader_page.is_some() {
-                    self.anime_reader_page.as_mut().unwrap().clean_up();
+                if self.current_tab == SelectedPage::PlayerTab && self.anime_player_page.is_some() {
+                    self.anime_player_page.as_mut().unwrap().clean_up();
                     self.current_tab = SelectedPage::AnimeTab;
                 }
             },
@@ -167,7 +167,7 @@ where
                 .with_api_client(Arc::clone(&provider)),
             home_page: Home::new(picker, Arc::clone(&provider)).with_global_sender(global_event_tx.clone()),
             anime_page: None,
-            anime_reader_page: None,
+            anime_player_page: None,
             global_action_tx,
             global_action_rx,
             global_event_tx,
@@ -227,7 +227,7 @@ where
             SelectedPage::Home => self.render_home_page(area, frame),
             SelectedPage::Feed => self.render_feed_page(area, frame),
             // Reader tab should be on full screen
-            SelectedPage::ReaderTab => {},
+            SelectedPage::PlayerTab => {},
         }
     }
 
@@ -252,7 +252,7 @@ where
     /// This method ensures a episode is bookmarked on quit as well
     /// only if auto_bookmark = true
     fn auto_bookmark_on_quit(&mut self) {
-        if let Some(reader_page) = self.anime_reader_page.as_mut()
+        if let Some(reader_page) = self.anime_player_page.as_mut()
             && reader_page.auto_bookmark
         {
             reader_page.bookmark_current_episode();
@@ -281,17 +281,17 @@ where
             match key_event.code {
                 KeyCode::Char('c') if key_event.modifiers == KeyModifiers::CONTROL => self.quit(),
                 KeyCode::Char('u') | KeyCode::F(1) => {
-                    if self.current_tab != SelectedPage::ReaderTab {
+                    if self.current_tab != SelectedPage::PlayerTab {
                         self.global_event_tx.send(Events::GoToHome).ok();
                     }
                 },
                 KeyCode::Char('i') | KeyCode::F(2) => {
-                    if self.current_tab != SelectedPage::ReaderTab {
+                    if self.current_tab != SelectedPage::PlayerTab {
                         self.global_event_tx.send(Events::GoSearchPage).ok();
                     }
                 },
                 KeyCode::Char('o') | KeyCode::F(3) => {
-                    if self.current_tab != SelectedPage::ReaderTab {
+                    if self.current_tab != SelectedPage::PlayerTab {
                         self.global_event_tx.send(Events::GoFeedPage).ok();
                     }
                 },
@@ -311,9 +311,9 @@ where
     }
 
     fn go_to_anime_page(&mut self, anime: Anime) {
-        if self.anime_reader_page.is_some() {
-            self.anime_reader_page.as_mut().unwrap().clean_up();
-            self.anime_reader_page = None;
+        if self.anime_player_page.is_some() {
+            self.anime_player_page.as_mut().unwrap().clean_up();
+            self.anime_player_page = None;
         }
 
         self.feed_page.clean_up();
@@ -333,18 +333,14 @@ where
     fn go_to_read_episode(&mut self, episode_to_read: EpisodeToRead, anime_to_read: AnimeToRead, anime_tracker: Option<S>) {
         self.home_page.clean_up();
         self.feed_page.clean_up();
-        self.current_tab = SelectedPage::ReaderTab;
+        self.current_tab = SelectedPage::PlayerTab;
 
-        let mut anime_reader = AnimeReader::new(
+        let mut anime_reader = AnimePlayer::new(
             episode_to_read,
-            anime_to_read.anime_id,
-            self.picker.as_ref().cloned().unwrap(),
-            Arc::clone(&self.anime_provider),
+            anime_to_read.list,
+            anime_tracker,
         )
-        .with_global_sender(self.global_event_tx.clone())
-        .with_list_of_episodes(anime_to_read.list)
-        .with_anime_title(anime_to_read.title)
-        .with_anime_tracker(anime_tracker);
+        .with_global_sender(self.global_event_tx.clone());
 
         let config = AnimeTuiConfig::get();
 
@@ -354,7 +350,7 @@ where
 
         anime_reader.init_fetching_pages();
 
-        self.anime_reader_page = Some(anime_reader);
+        self.anime_player_page = Some(anime_reader);
     }
 
     fn go_to_home(&mut self) {
@@ -401,8 +397,8 @@ where
                 SelectedPage::AnimeTab => {
                     self.anime_page.as_mut().unwrap().handle_events(event);
                 },
-                SelectedPage::ReaderTab => {
-                    self.anime_reader_page.as_mut().unwrap().handle_events(event);
+                SelectedPage::PlayerTab => {
+                    self.anime_player_page.as_mut().unwrap().handle_events(event);
                 },
                 SelectedPage::Home => {
                     self.home_page.handle_events(event);
@@ -432,8 +428,8 @@ where
                     anime_page.update(action);
                 }
             },
-            SelectedPage::ReaderTab => {
-                if let Some(reader_page) = self.anime_reader_page.as_mut()
+            SelectedPage::PlayerTab => {
+                if let Some(reader_page) = self.anime_player_page.as_mut()
                     && let Ok(reader_action) = reader_page.local_action_rx.try_recv()
                 {
                     reader_page.update(reader_action);
@@ -595,11 +591,11 @@ mod tests {
             Some(anime_tracker),
         );
 
-        let reader_page = app.anime_reader_page.unwrap();
+        let reader_page = app.anime_player_page.unwrap();
 
         assert!(reader_page.global_event_tx.is_some());
         assert_eq!(reader_page.list_of_episodes, list_of_episode);
-        assert_eq!(SelectedPage::ReaderTab, app.current_tab);
+        assert_eq!(SelectedPage::PlayerTab, app.current_tab);
         assert!(reader_page.anime_tracker.is_some());
     }
 }
