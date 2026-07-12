@@ -55,7 +55,7 @@
 //!         title: "Episode 1000",
 //!         translated_language: "en",
 //!     },
-//!     provider: AnimeProviders::Animedx,
+//!     provider: AnimeProviders::Fixture,
 //! })?;
 //! ```
 use chrono::Utc;
@@ -542,7 +542,7 @@ impl<'a> Database<'a> {
     ///     anime_id: "anime_456",
     ///     anime_title: "One Piece",
     ///     img_url: Some("cover.jpg"),
-    ///     provider: AnimeProviders::Animedx,
+    ///     provider: AnimeProviders::Fixture,
     /// })?;
     /// ```
     pub fn set_episode_downloaded(&self, episode: SetEpisodeDownloaded<'_>) -> rusqlite::Result<()> {
@@ -620,7 +620,7 @@ impl<'a> Database<'a> {
     ///         title: "The Final Episode",
     ///         translated_language: "en",
     ///     },
-    ///     provider: AnimeProviders::Animedx,
+    ///     provider: AnimeProviders::Fixture,
     /// })?;
     /// ```
     pub fn save_history(&self, data: AnimeReadingHistorySave<'_>) -> rusqlite::Result<()> {
@@ -670,7 +670,7 @@ impl<'a> Database<'a> {
     ///     id: "anime_789",
     ///     title: "Demon Slayer",
     ///     img_url: Some("cover.jpg"),
-    ///     provider: AnimeProviders::Animedx,
+    ///     provider: AnimeProviders::Fixture,
     /// })?;
     /// ```
     pub fn save_plan_to_read(&self, anime: AnimePlanToReadSave<'_>) -> rusqlite::Result<()> {
@@ -835,7 +835,7 @@ impl<'a> Database<'a> {
     ///     page: 1,
     ///     search: Some(SearchTerm::new("attack on titan")),
     ///     items_per_page: 20,
-    ///     provider: AnimeProviders::Animedx,
+    ///     provider: AnimeProviders::Fixture,
     /// })?;
     ///
     /// println!("Found {} anime", history.total_items);
@@ -937,7 +937,7 @@ impl<'a> Database<'a> {
     ///
     /// ```rust
     /// // Clear all AnimeDx anime from reading history
-    /// db.remove_all_from_history(AnimeHistoryType::ReadingHistory, AnimeProviders::Animedx)?;
+    /// db.remove_all_from_history(AnimeHistoryType::ReadingHistory, AnimeProviders::Fixture)?;
     /// ```
     pub fn remove_all_from_history(&self, hist_type: AnimeHistoryType, provider: AnimeProviders) -> rusqlite::Result<()> {
         let history_type_id = self.get_history_type(hist_type)?;
@@ -1086,7 +1086,7 @@ impl<'a> Bookmark for Database<'a> {
     ///     anime_cover_url: Some("cover.jpg"),
     ///     translated_language: Languages::English,
     ///     page_number: Some(15), // User stopped at page 15
-    ///     provider: AnimeProviders::Animedx,
+    ///     provider: AnimeProviders::Fixture,
     /// };
     ///
     /// db.bookmark(bookmark_data)?;
@@ -1228,7 +1228,7 @@ mod test {
             id: &anime_id,
             title: "some_title",
             img_url: None,
-            provider: AnimeProviders::Weebcentral,
+            provider: AnimeProviders::Fixture,
         })?;
 
         database.create_episode_if_not_exists(EpisodeToInsert {
@@ -1262,7 +1262,7 @@ mod test {
             id: &anime_id,
             title: "some_title",
             img_url: None,
-            provider: AnimeProviders::Weebcentral,
+            provider: AnimeProviders::Fixture,
         })?;
 
         conn.execute("INSERT INTO episodes(id, title, anime_id) VALUES(?1, ?2, ?3)", params![
@@ -1300,7 +1300,7 @@ mod test {
             id: &anime_id,
             title: "some_title",
             img_url: None,
-            provider: AnimeProviders::Weebcentral,
+            provider: AnimeProviders::Fixture,
         })?;
 
         let anime_was_saved = database.check_exists(&anime_id, Table::Animes)?;
@@ -1325,7 +1325,7 @@ mod test {
             id: &anime_id,
             title: "some_title",
             img_url: None,
-            provider: AnimeProviders::Weebcentral,
+            provider: AnimeProviders::Fixture,
         })?;
 
         let anime_should_not_be_plan_to_read = database.anime_is_plan_to_read(&anime_id)?;
@@ -1336,7 +1336,7 @@ mod test {
             id: &anime_id,
             title: "some_title",
             img_url: None,
-            provider: AnimeProviders::Weebcentral,
+            provider: AnimeProviders::Fixture,
         })?;
 
         let anime_should_be_plan_to_read = database.anime_is_plan_to_read(&anime_id)?;
@@ -1366,7 +1366,7 @@ mod test {
                 id: &episode_id,
                 ..Default::default()
             },
-            provider: AnimeProviders::Weebcentral,
+            provider: AnimeProviders::Fixture,
         })?;
 
         let anime_was_created = database.check_exists(&anime_id, Table::Animes)?;
@@ -1396,7 +1396,7 @@ mod test {
             title: "some_title",
             img_url: None,
 
-            provider: AnimeProviders::Weebcentral,
+            provider: AnimeProviders::Fixture,
         })?;
 
         database.save_history(AnimeReadingHistorySave {
@@ -1408,7 +1408,7 @@ mod test {
                 ..Default::default()
             },
 
-            provider: AnimeProviders::Weebcentral,
+            provider: AnimeProviders::Fixture,
         })?;
 
         let episodes = get_all_episodes(&connection)?;
@@ -1436,7 +1436,7 @@ mod test {
             id: &anime_id,
             title: "some_title",
             img_url: None,
-            provider: AnimeProviders::Weebcentral,
+            provider: AnimeProviders::Fixture,
         })?;
 
         let episode_which_is_already_reading = EpisodeToInsert {
@@ -1461,7 +1461,7 @@ mod test {
                     id: &episode_id,
                     ..Default::default()
                 },
-                provider: AnimeProviders::Weebcentral,
+                provider: AnimeProviders::Fixture,
             })
             .expect("could not save episode history");
 
@@ -1493,7 +1493,7 @@ mod test {
             id: &anime_id,
             title: "some_anime",
             img_url: None,
-            provider: AnimeProviders::Weebcentral,
+            provider: AnimeProviders::Fixture,
         })?;
 
         database.create_episode_if_not_exists(EpisodeToInsert {
@@ -1546,7 +1546,7 @@ mod test {
             id: &anime_is_in_reading_history_id,
             title: "some_title",
             img_url: None,
-            provider: AnimeProviders::Weebcentral,
+            provider: AnimeProviders::Fixture,
         })?;
 
         database.insert_anime_in_reading_history(&anime_is_in_reading_history_id)?;
@@ -1555,7 +1555,7 @@ mod test {
             id: &anime_not_in_reading_history_id,
             title: "some_title",
             img_url: None,
-            provider: AnimeProviders::Weebcentral,
+            provider: AnimeProviders::Fixture,
         })?;
 
         let history = database.get_history(GetHistoryArgs {
@@ -1563,7 +1563,7 @@ mod test {
             page: 1,
             search: None,
             items_per_page: 100,
-            provider: AnimeProviders::Weebcentral,
+            provider: AnimeProviders::Fixture,
         })?;
 
         assert!(history.total_items > 0);
@@ -1588,7 +1588,7 @@ mod test {
             id: &anime_id_weebcentral,
             title: "of Weebcentral",
             img_url: None,
-            provider: AnimeProviders::Weebcentral,
+            provider: AnimeProviders::Fixture,
         })?;
 
         database.insert_anime_in_reading_history(&anime_id_weebcentral)?;
@@ -1597,7 +1597,7 @@ mod test {
             id: &anime_id_mangadex,
             title: "of mangadex",
             img_url: None,
-            provider: AnimeProviders::Mangadex,
+            provider: AnimeProviders::Fixture,
         })?;
 
         database.insert_anime_in_reading_history(&anime_id_mangadex)?;
@@ -1608,7 +1608,7 @@ mod test {
             page: 1,
             search: None,
             items_per_page: 100,
-            provider: AnimeProviders::Weebcentral,
+            provider: AnimeProviders::Fixture,
         })?;
 
         // There are 2 animes but of Weebcentral there is only one
@@ -1623,7 +1623,7 @@ mod test {
             page: 1,
             search: SearchTerm::trimmed_lowercased("Weebcentral"),
             items_per_page: 100,
-            provider: AnimeProviders::Mangadex,
+            provider: AnimeProviders::Fixture,
         })?;
 
         // Should be 0 because it is requesting animes from mangadex
@@ -1648,7 +1648,7 @@ mod test {
             id: &anime_id_filtered_out,
             title: "filtered_out",
             img_url: None,
-            provider: AnimeProviders::Weebcentral,
+            provider: AnimeProviders::Fixture,
         })?;
 
         database.insert_anime_in_reading_history(&anime_id_filtered_out)?;
@@ -1657,7 +1657,7 @@ mod test {
             id: &anime_id_included_in_search,
             title: "included",
             img_url: None,
-            provider: AnimeProviders::Weebcentral,
+            provider: AnimeProviders::Fixture,
         })?;
 
         database.insert_anime_in_reading_history(&anime_id_included_in_search)?;
@@ -1667,7 +1667,7 @@ mod test {
             page: 1,
             search: SearchTerm::trimmed_lowercased("Included"),
             items_per_page: 100,
-            provider: AnimeProviders::Weebcentral,
+            provider: AnimeProviders::Fixture,
         })?;
 
         assert!(history.total_items > 0);
@@ -1691,14 +1691,14 @@ mod test {
             id: &anime_id_filtered_out,
             title: "filtered_out",
             img_url: None,
-            provider: AnimeProviders::Weebcentral,
+            provider: AnimeProviders::Fixture,
         };
 
         let anime_included = AnimePlanToReadSave {
             id: &anime_id_included_in_search,
             title: "included",
             img_url: None,
-            provider: AnimeProviders::Weebcentral,
+            provider: AnimeProviders::Fixture,
         };
 
         database.save_plan_to_read(anime_filtered_out)?;
@@ -1710,7 +1710,7 @@ mod test {
             page: 1,
             search: SearchTerm::trimmed_lowercased("Included"),
             items_per_page: 100,
-            provider: AnimeProviders::Weebcentral,
+            provider: AnimeProviders::Fixture,
         })?;
 
         assert!(history.total_items > 0);
@@ -1734,14 +1734,14 @@ mod test {
             id: &anime_id_1,
             title: "anime_1",
             img_url: None,
-            provider: AnimeProviders::Weebcentral,
+            provider: AnimeProviders::Fixture,
         };
 
         let anime_2 = AnimePlanToReadSave {
             id: &anime_id_2,
             title: "anime_2",
             img_url: None,
-            provider: AnimeProviders::Weebcentral,
+            provider: AnimeProviders::Fixture,
         };
 
         database.save_plan_to_read(anime_1)?;
@@ -1753,7 +1753,7 @@ mod test {
             page: 1,
             search: None,
             items_per_page: 100,
-            provider: AnimeProviders::Weebcentral,
+            provider: AnimeProviders::Fixture,
         })?;
 
         assert!(history.total_items > 0);
@@ -1781,7 +1781,7 @@ mod test {
             anime_id: &anime_id,
             anime_title: "some_title",
             img_url: None,
-            provider: AnimeProviders::Weebcentral,
+            provider: AnimeProviders::Fixture,
         })?;
 
         assert!(database.check_exists(&anime_id, Table::Animes)?);
@@ -1813,7 +1813,7 @@ mod test {
             id: &anime_id_exist_in_database,
             title: "some_title",
             img_url: None,
-            provider: AnimeProviders::Weebcentral,
+            provider: AnimeProviders::Fixture,
         })?;
 
         database.create_episode_if_not_exists(EpisodeToInsert {
@@ -1831,7 +1831,7 @@ mod test {
             anime_id: &anime_id_exist_in_database,
             anime_title: "some_title",
             img_url: None,
-            provider: AnimeProviders::Mangadex,
+            provider: AnimeProviders::Fixture,
         })?;
 
         let episodes = get_all_episodes(&connection)?;
@@ -1860,7 +1860,7 @@ mod test {
             id: &anime_id,
             title: "some_title",
             img_url: None,
-            provider: AnimeProviders::Weebcentral,
+            provider: AnimeProviders::Fixture,
         })?;
 
         database.set_episode_downloaded(SetEpisodeDownloaded {
@@ -1869,7 +1869,7 @@ mod test {
             anime_id: &anime_id,
             anime_title: "some_title",
             img_url: None,
-            provider: AnimeProviders::Mangadex,
+            provider: AnimeProviders::Fixture,
         })?;
 
         let episodes = get_all_episodes(&connection)?;
@@ -2035,7 +2035,7 @@ mod test {
             id: &id_anime,
             title: "some_title",
             img_url: None,
-            provider: AnimeProviders::Weebcentral,
+            provider: AnimeProviders::Fixture,
         })?;
 
         let id_was_created: String = connection
@@ -2049,7 +2049,7 @@ mod test {
                 id: &id_anime,
                 title: "some_title",
                 img_url: None,
-                provider: AnimeProviders::Weebcentral,
+                provider: AnimeProviders::Fixture,
             })
             .expect("should not try to create already existing anime");
 
@@ -2159,7 +2159,7 @@ mod test {
             id: &anime_id_mangadex,
             title: "of mangadex 1",
             img_url: None,
-            provider: AnimeProviders::Mangadex,
+            provider: AnimeProviders::Fixture,
         })?;
 
         database.insert_anime_in_reading_history(&anime_id_mangadex)?;
@@ -2168,7 +2168,7 @@ mod test {
             id: &anime_id_mangadex2,
             title: "of mangadex 2",
             img_url: None,
-            provider: AnimeProviders::Mangadex,
+            provider: AnimeProviders::Fixture,
         })?;
 
         database.insert_anime_in_reading_history(&anime_id_mangadex2)?;
@@ -2178,7 +2178,7 @@ mod test {
             page: 1,
             search: None,
             items_per_page: 10,
-            provider: AnimeProviders::Mangadex,
+            provider: AnimeProviders::Fixture,
         })?;
 
         /* at this point 2 animes must be stored in reading history */
@@ -2191,7 +2191,7 @@ mod test {
             page: 1,
             search: None,
             items_per_page: 10,
-            provider: AnimeProviders::Mangadex,
+            provider: AnimeProviders::Fixture,
         })?;
 
         /* now only one should exist */
@@ -2213,7 +2213,7 @@ mod test {
             id: &anime_id_mangadex,
             title: "of mangadex 1",
             img_url: None,
-            provider: AnimeProviders::Mangadex,
+            provider: AnimeProviders::Fixture,
         })?;
 
         database.insert_anime_in_reading_history(&anime_id_mangadex)?;
@@ -2222,7 +2222,7 @@ mod test {
             id: &anime_id_mangadex2,
             title: "of mangadex 2",
             img_url: None,
-            provider: AnimeProviders::Mangadex,
+            provider: AnimeProviders::Fixture,
         })?;
 
         database.insert_anime_in_reading_history(&anime_id_mangadex2)?;
@@ -2232,7 +2232,7 @@ mod test {
             page: 1,
             search: None,
             items_per_page: 10,
-            provider: AnimeProviders::Mangadex,
+            provider: AnimeProviders::Fixture,
         })?;
 
         /* at this point 2 animes must be stored in reading history */
@@ -2245,7 +2245,7 @@ mod test {
             page: 1,
             search: None,
             items_per_page: 10,
-            provider: AnimeProviders::Mangadex,
+            provider: AnimeProviders::Fixture,
         })?;
 
         /* now only one should exist */
@@ -2256,7 +2256,7 @@ mod test {
             page: 1,
             search: None,
             items_per_page: 10,
-            provider: AnimeProviders::Mangadex,
+            provider: AnimeProviders::Fixture,
         })?;
 
         /* the reading history should be ketp the same */
@@ -2285,7 +2285,7 @@ mod test {
             id: &anime_id_mangadex,
             title: "of mangadex 1",
             img_url: None,
-            provider: AnimeProviders::Mangadex,
+            provider: AnimeProviders::Fixture,
         })?;
 
         database.insert_anime_in_reading_history(&anime_id_mangadex)?;
@@ -2294,7 +2294,7 @@ mod test {
             id: &anime_id_mangadex2,
             title: "of mangadex 2",
             img_url: None,
-            provider: AnimeProviders::Mangadex,
+            provider: AnimeProviders::Fixture,
         })?;
 
         database.insert_anime_in_reading_history(&anime_id_mangadex2)?;
@@ -2303,7 +2303,7 @@ mod test {
             id: &anime_id_mangadex3,
             title: "of mangadex 3",
             img_url: None,
-            provider: AnimeProviders::Mangadex,
+            provider: AnimeProviders::Fixture,
         })?;
 
         database.insert_anime_in_reading_history(&anime_id_mangadex3)?;
@@ -2312,7 +2312,7 @@ mod test {
             id: &anime_id_weeb_central,
             title: "of weebcentral",
             img_url: None,
-            provider: AnimeProviders::Weebcentral,
+            provider: AnimeProviders::Fixture,
         })?;
 
         database.insert_anime_in_reading_history(&anime_id_weeb_central)?;
@@ -2321,7 +2321,7 @@ mod test {
             id: &anime_id_weeb_centra2,
             title: "of weebcentral #2",
             img_url: None,
-            provider: AnimeProviders::Weebcentral,
+            provider: AnimeProviders::Fixture,
         })?;
 
         database.insert_anime_in_reading_history(&anime_id_weeb_centra2)?;
@@ -2331,7 +2331,7 @@ mod test {
             page: 1,
             search: None,
             items_per_page: 10,
-            provider: AnimeProviders::Mangadex,
+            provider: AnimeProviders::Fixture,
         })?;
 
         /* at this point 3 animes must be stored in reading history */
@@ -2341,28 +2341,28 @@ mod test {
             id: &anime_id_plan_to_read,
             title: "of mangadex 1",
             img_url: None,
-            provider: AnimeProviders::Mangadex,
+            provider: AnimeProviders::Fixture,
         })?;
 
         database.save_plan_to_read(AnimePlanToReadSave {
             id: &anime_id_plan_to_read,
             title: "of mangadex 1 plan to read",
             img_url: None,
-            provider: AnimeProviders::Mangadex,
+            provider: AnimeProviders::Fixture,
         })?;
 
         database.create_anime_if_not_exists(AnimeInsert {
             id: &anime_id_plan_to_read2,
             title: "of mangadex 1",
             img_url: None,
-            provider: AnimeProviders::Mangadex,
+            provider: AnimeProviders::Fixture,
         })?;
 
         database.save_plan_to_read(AnimePlanToReadSave {
             id: &anime_id_plan_to_read2,
             title: "of mangadex 2 plan to read",
             img_url: None,
-            provider: AnimeProviders::Mangadex,
+            provider: AnimeProviders::Fixture,
         })?;
 
         let expected = database.get_history(GetHistoryArgs {
@@ -2370,20 +2370,20 @@ mod test {
             page: 1,
             search: None,
             items_per_page: 10,
-            provider: AnimeProviders::Mangadex,
+            provider: AnimeProviders::Fixture,
         })?;
 
         /* at this point 4 animes in plant to read should exist */
         assert_eq!(expected.animes.len(), 4);
 
-        database.remove_all_from_history(AnimeHistoryType::ReadingHistory, AnimeProviders::Mangadex)?;
+        database.remove_all_from_history(AnimeHistoryType::ReadingHistory, AnimeProviders::Fixture)?;
 
         let expected = database.get_history(GetHistoryArgs {
             hist_type: AnimeHistoryType::ReadingHistory,
             page: 1,
             search: None,
             items_per_page: 10,
-            provider: AnimeProviders::Mangadex,
+            provider: AnimeProviders::Fixture,
         })?;
 
         /* now none from mangadex should exist */
@@ -2394,7 +2394,7 @@ mod test {
             page: 1,
             search: None,
             items_per_page: 10,
-            provider: AnimeProviders::Weebcentral,
+            provider: AnimeProviders::Fixture,
         })?;
 
         /* weebcentral reading history should remain untouched */
@@ -2405,7 +2405,7 @@ mod test {
             page: 1,
             search: None,
             items_per_page: 10,
-            provider: AnimeProviders::Mangadex,
+            provider: AnimeProviders::Fixture,
         })?;
 
         /* the plan to read history should remain untouched */

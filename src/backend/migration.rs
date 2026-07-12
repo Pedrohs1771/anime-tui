@@ -812,7 +812,7 @@ mod tests {
         conn.execute("INSERT INTO animes(id, title, anime_provider) VALUES(?1, ?2, ?3)", params![
             Uuid::new_v4().to_string(),
             "Some title",
-            AnimeProviders::Mangadex.to_string()
+            AnimeProviders::Fixture.to_string()
         ])
         .expect("Migration did not add expected column `anime_provider`");
 

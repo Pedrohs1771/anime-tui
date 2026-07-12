@@ -11,12 +11,7 @@ use std::time::Duration;
 use backend::cache::Cacher;
 use backend::cache::in_memory::InMemoryCache;
 use backend::anime_provider::AnimeProviders;
-use backend::anime_provider::mangadex::filter_widget::MangadexFilterWidget;
-use backend::anime_provider::mangadex::filters::filter_provider::MangadexFilterProvider;
-use backend::anime_provider::mangadex::{API_URL_BASE, COVER_IMG_URL_BASE, MangadexClient};
-use backend::anime_provider::weebcentral::filter_state::{WeebcentralFilterState, WeebcentralFiltersProvider};
-use backend::anime_provider::weebcentral::filter_widget::WeebcentralFilterWidget;
-use backend::anime_provider::weebcentral::{WEEBCENTRAL_BASE_URL, WeebcentralProvider};
+use backend::anime_provider::fixture::{FixtureAnimeProvider, FixtureFilterProvider, FixtureFilterWidget};
 use backend::release_notifier::{GITHUB_URL, ReleaseNotifier};
 use backend::secrets::keyring::KeyringStorage;
 use backend::tracker::anilist::{Anilist, BASE_ANILIST_API_URL};
@@ -34,10 +29,6 @@ use self::backend::migration::update_database_with_migrations;
 use self::backend::tui::run_app;
 use self::cli::CliArgs;
 use self::config::AnimeTuiConfig;
-use crate::backend::anime_provider::mangadex::get_cached_filters;
-use crate::backend::anime_provider::mangapill::AnimePillProvider;
-use crate::backend::anime_provider::mangapill::filter_state::AnimePillFiltersProvider;
-use crate::backend::anime_provider::mangapill::filter_widget::AnimePillFilterWidget;
 
 mod backend;
 mod cli;
@@ -73,23 +64,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let cli_args = CliArgs::parse();
-
-    let anime_provider_cli = cli_args.anime_provider;
-
     cli_args.proccess_args().await?;
-
     let config = AnimeTuiConfig::get();
 
-    if config.check_new_updates {
-        let notifier = ReleaseNotifier::new(GITHUB_URL.parse().unwrap());
-
-        if let Err(e) = notifier.check_new_releases(&logger).await {
-            logger.error(e);
-        }
-    }
-
     let anilist_storage = KeyringStorage::new();
-
     let init_anilist = |credentials: Credentials| {
         Anilist::new(BASE_ANILIST_API_URL.parse().unwrap())
             .with_token(credentials.access_token)
@@ -99,94 +77,32 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let anilist_client = match config.check_anilist_credentials() {
         Some(credentials) => Some(init_anilist(credentials)),
         None => check_anilist_credentials_are_stored(anilist_storage)
-            .inspect_err(|e| {
-                logger.warn(format!(
-                    "There is an issue when trying to check anilist credentials, more details about the error : {e}"
-                ));
-            })
             .ok()
             .flatten()
             .map(init_anilist),
-    }
-    .filter(|_| config.track_reading_history);
-
-    if anilist_client.is_some() {
-        logger.inform("Anilist is setup, tracking reading history");
-        tokio::time::sleep(Duration::from_secs(1)).await;
-    }
+    }.filter(|_| config.track_reading_history);
 
     let mut connection = Database::get_connection()?;
     let database = Database::new(&connection);
 
     database.setup()?;
     update_database_with_migrations(&mut connection, &logger)?;
-
     drop(connection);
 
     color_eyre::install()?;
     stdout().execute(EnableMouseCapture)?;
 
-    let cache_provider: Arc<dyn Cacher> = InMemoryCache::init(8);
-
-    let provider = if let Some(pro) = anime_provider_cli { pro } else { config.default_anime_provider };
-
-    match provider {
-        AnimeProviders::Mangadex => {
-            let mangadex_client =
-                MangadexClient::new(API_URL_BASE.parse().unwrap(), COVER_IMG_URL_BASE.parse().unwrap(), cache_provider)
-                    .with_image_quality(config.image_quality);
-
-            logger.inform("Checking mangadex status...");
-
-            let mangadex_status = mangadex_client.check_status().await;
-
-            match mangadex_status {
-                Ok(response) => {
-                    if response.status() != StatusCode::OK {
-                        logger.warn("Mangadex appears to be in maintenance, please come back later");
-                        exit(0)
-                    }
-                },
-                Err(e) => {
-                    logger.error(format!("Some error ocurred, more details : {e}").into());
-                    exit(1)
-                },
-            }
-
-            run_app(
-                ratatui::init(),
-                mangadex_client,
-                anilist_client,
-                MangadexFilterProvider::from(get_cached_filters()),
-                MangadexFilterWidget::new(),
-            )
-            .await?;
-        },
-        AnimeProviders::Weebcentral => {
-            logger.inform("Using Weeb central as anime provider");
-            tokio::time::sleep(Duration::from_secs(1)).await;
-            run_app(
-                ratatui::init(),
-                WeebcentralProvider::new(WEEBCENTRAL_BASE_URL.parse().unwrap(), cache_provider),
-                anilist_client,
-                WeebcentralFiltersProvider::new(WeebcentralFilterState::default()),
-                WeebcentralFilterWidget::new(),
-            )
-            .await?;
-        },
-        AnimeProviders::Mangapill => {
-            logger.inform("Using AnimePill as anime provider");
-            tokio::time::sleep(Duration::from_secs(1)).await;
-            run_app(
-                ratatui::init(),
-                AnimePillProvider::init(cache_provider),
-                anilist_client,
-                AnimePillFiltersProvider::new(backend::anime_provider::mangapill::filter_state::AnimePillFilterState::default()),
-                AnimePillFilterWidget::new(),
-            )
-            .await?;
-        },
-    }
+    logger.inform("Using Fixture provider");
+    
+    run_app(
+        ratatui::init(),
+        FixtureAnimeProvider,
+        anilist_client,
+        FixtureFilterProvider::default(),
+        FixtureFilterWidget::default(),
+    )
+    .await?;
+    
     ratatui::restore();
     stdout().execute(DisableMouseCapture)?;
 

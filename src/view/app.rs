@@ -156,9 +156,9 @@ where
                 filters_state,
                 filter_widget,
                 Pagination::from_first_page(match which_provider {
-                    AnimeProviders::Mangadex => 10,
-                    AnimeProviders::Weebcentral => 24,
-                    AnimeProviders::Mangapill => 50,
+                    AnimeProviders::Fixture => 10,
+                    
+                    
                 }),
             )
             .with_global_sender(global_event_tx.clone()),

@@ -8,7 +8,6 @@ use bytes::Bytes;
 use chrono::NaiveDate;
 use image::{DynamicImage, GenericImageView, ImageReader};
 use anime_tui::{SearchTerm, SortedVec};
-use mangadex::filters::filter_provider::FilterListItem;
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::Span;
 use reqwest::Url;
@@ -23,9 +22,9 @@ use crate::global::PREFERRED_LANGUAGE;
 use crate::view::widgets::StatefulWidgetFrame;
 
 pub mod filters;
-pub mod mangadex;
-pub mod mangapill;
-pub mod weebcentral;
+pub mod fixture;
+
+
 
 #[derive(Debug, Default, PartialEq, Eq, Clone, Serialize, Deserialize)]
 pub enum InstallmentKind {
@@ -205,13 +204,7 @@ pub enum Languages {
     Unkown,
 }
 
-impl From<FilterListItem> for Languages {
-    fn from(value: FilterListItem) -> Self {
-        Self::iter()
-            .find(|lang| value.name == format!("{} {}", lang.as_emoji(), lang.as_human_readable()))
-            .unwrap_or_default()
-    }
-}
+
 
 impl Languages {
     pub fn as_emoji(self) -> &'static str {
@@ -707,12 +700,8 @@ pub struct EpisodePageUrl {
 #[serde(rename_all = "lowercase")]
 pub enum AnimeProviders {
     #[default]
-    #[strum(to_string = "mangadex")]
-    Mangadex,
-    #[strum(to_string = "weebcentral")]
-    Weebcentral,
-    #[strum(to_string = "mangapill")]
-    Mangapill,
+    #[strum(to_string = "fixture")]
+    Fixture,
 }
 
 pub trait GetRawImage {
