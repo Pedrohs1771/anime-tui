@@ -5,11 +5,11 @@ use std::time::Duration;
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::backend::AppDirectories;
+use crate::backend::anime_provider::{AnimePageProvider, Episode, Languages};
 use crate::backend::error_log::write_to_error_log;
-use crate::backend::anime_provider::{Episode, Languages, AnimePageProvider};
 use crate::backend::tracker::{AnimeTracker, track_anime};
 use crate::common::format_error_message_tracking_reading_history;
-use crate::config::{DownloadType, AnimeTuiConfig};
+use crate::config::{AnimeTuiConfig, DownloadType};
 use crate::view::pages::anime::AnimePageEvents;
 
 #[derive(Debug)]

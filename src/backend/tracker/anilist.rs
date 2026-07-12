@@ -6,8 +6,8 @@ static GET_ACCESS_TOKEN_URL: &str = "https://anilist.co/api/v2/oauth/token";
 use std::error::Error;
 use std::time::Duration;
 
-use http::{HeaderMap, HeaderValue};
 use anime_tui::SearchTerm;
+use http::{HeaderMap, HeaderValue};
 use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE};
 use reqwest::{Body, Client, StatusCode, Url};
 use serde::{Deserialize, Serialize};
@@ -74,10 +74,7 @@ pub struct MarkAnimeAsReadQuery {
 
 impl MarkAnimeAsReadQuery {
     fn new(id: u32, episode_count: u32) -> Self {
-        Self {
-            id,
-            episode_count,
-        }
+        Self { id, episode_count }
     }
 }
 
@@ -313,8 +310,7 @@ impl AnimeTracker for Anilist {
     }
 
     async fn mark_anime_as_read_with_episode_count(&self, anime: MarkAsRead<'_>) -> Result<(), Box<dyn Error>> {
-        let query =
-            MarkAnimeAsReadQuery::new(anime.id.parse().unwrap_or(0), anime.episode_number);
+        let query = MarkAnimeAsReadQuery::new(anime.id.parse().unwrap_or(0), anime.episode_number);
 
         let response = self
             .client

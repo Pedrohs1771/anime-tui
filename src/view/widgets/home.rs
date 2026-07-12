@@ -199,7 +199,6 @@ impl CarrouselItemRecentlyAddedAnime {
 pub struct RecentlyAddedCarrousel {
     pub items: Vec<CarrouselItemRecentlyAddedAnime>,
     pub selected_item_index: usize,
-    pub amount_items_per_page: usize,
     pub state: CarrouselState,
     can_display_images: bool,
 }
@@ -208,15 +207,11 @@ impl StatefulWidget for RecentlyAddedCarrousel {
     type State = ImageState;
 
     fn render(mut self, area: Rect, buf: &mut Buffer, state: &mut Self::State) {
-        let layout = Layout::horizontal([
-            Constraint::Fill(1),
-            Constraint::Fill(1),
-            Constraint::Fill(1),
-            Constraint::Fill(1),
-            Constraint::Fill(1),
-        ])
-        .margin(1)
-        .split(area);
+        let visible_count = if area.width < 100 { 3 } else { 5 };
+        let layout = Layout::horizontal(vec![Constraint::Ratio(1, visible_count as u32); visible_count])
+            .margin(1)
+            .split(area);
+        let first_visible = (self.selected_item_index / visible_count) * visible_count;
 
         let anime_constraints = if self.can_display_images {
             [Constraint::Percentage(80), Constraint::Percentage(20)]
@@ -226,7 +221,8 @@ impl StatefulWidget for RecentlyAddedCarrousel {
 
         match self.state {
             CarrouselState::Displaying => {
-                for (index, area_anime) in layout.iter().enumerate() {
+                for (slot, area_anime) in layout.iter().enumerate() {
+                    let index = first_visible + slot;
                     let margin = area_anime.inner(Margin {
                         horizontal: 1,
                         vertical: 1,
@@ -278,13 +274,12 @@ impl RecentlyAddedCarrousel {
             can_display_images,
             items: vec![],
             selected_item_index: 0,
-            amount_items_per_page: 5,
             state: CarrouselState::default(),
         }
     }
 
     pub fn select_next(&mut self) {
-        if self.state == CarrouselState::Displaying && self.selected_item_index + 1 < self.amount_items_per_page {
+        if self.state == CarrouselState::Displaying && self.selected_item_index + 1 < self.items.len() {
             self.selected_item_index += 1;
         }
     }
@@ -317,8 +312,31 @@ impl RecentlyAddedCarrousel {
             can_display_images,
             items,
             selected_item_index: 0,
-            amount_items_per_page: 5,
             state: CarrouselState::Displaying,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recently_added_navigation_reaches_items_beyond_the_first_five() {
+        let response = (0..6)
+            .map(|index| RecentlyAddedAnime {
+                id: index.to_string(),
+                title: format!("Anime {index}"),
+                ..Default::default()
+            })
+            .collect();
+        let mut carousel = RecentlyAddedCarrousel::from_response(response, false);
+
+        for _ in 0..5 {
+            carousel.select_next();
+        }
+
+        assert_eq!(5, carousel.selected_item_index);
+        assert_eq!("5", carousel.get_current_selected_anime().unwrap().anime.id);
     }
 }

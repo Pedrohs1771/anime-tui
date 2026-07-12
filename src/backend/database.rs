@@ -58,14 +58,14 @@
 //!     provider: AnimeProviders::Fixture,
 //! })?;
 //! ```
-use chrono::Utc;
 use anime_tui::SearchTerm;
+use chrono::Utc;
 use rusqlite::types::ToSqlOutput;
 use rusqlite::{Connection, OptionalExtension, ToSql, params};
 use strum_macros::{Display, EnumIter};
 
 use super::AppDirectories;
-use super::anime_provider::{Languages, AnimeProviders};
+use super::anime_provider::{AnimeProviders, Languages};
 use crate::view::widgets::feed::FeedTabs;
 
 /// Represents the type of anime history list.

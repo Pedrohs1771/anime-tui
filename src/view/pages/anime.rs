@@ -17,15 +17,12 @@ use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use tokio::task::JoinSet;
 
 use crate::backend::AppDirectories;
-use crate::backend::database::{
-    Bookmark, EpisodeBookmarked, EpisodeToBookmark, EpisodeToSaveHistory, Database, AnimeReadingHistorySave, RetrieveBookmark,
-    SetEpisodeDownloaded,
-};
-use crate::backend::error_log::{self, ErrorType, write_to_error_log};
 use crate::backend::anime_provider::{
-    EpisodeFilters, EpisodeOrderBy, EpisodeToRead, GetEpisodesResponse, Languages, ListOfEpisodes, Anime, AnimePageProvider,
+    Anime, AnimePageProvider, EpisodeFilters, EpisodeOrderBy, EpisodeToRead, GetEpisodesResponse, Languages, ListOfEpisodes,
     Pagination,
 };
+use crate::backend::database::{Bookmark, Database, EpisodeBookmarked, EpisodeToBookmark, RetrieveBookmark, SetEpisodeDownloaded};
+use crate::backend::error_log::{self, ErrorType, write_to_error_log};
 use crate::backend::tracker::{AnimeTracker, track_anime};
 use crate::backend::tui::Events;
 use crate::common::format_error_message_tracking_reading_history;
@@ -35,7 +32,7 @@ use crate::view::app::AnimeToRead;
 use crate::view::tasks::anime::{DownloadAllEpisodes, DownloadSingleEpisode, download_all_episodes, download_single_episode};
 use crate::view::widgets::Component;
 use crate::view::widgets::anime::{
-    EpisodeItem, EpisodesListWidget, DownloadAllEpisodesState, DownloadAllEpisodesWidget, DownloadPhase,
+    DownloadAllEpisodesState, DownloadAllEpisodesWidget, DownloadPhase, EpisodeItem, EpisodesListWidget,
 };
 
 #[derive(Debug, PartialEq, Eq, Default)]
@@ -162,7 +159,12 @@ where
 
         let cover_area = Rect::default();
 
-        let episode_language = anime.languages.iter().find(|lang| *lang == Languages::get_preferred_lang()).cloned();
+        let episode_language = anime
+            .languages
+            .iter()
+            .find(|lang| *lang == Languages::get_preferred_lang())
+            .or_else(|| anime.languages.first())
+            .cloned();
 
         Self {
             anime,
@@ -305,24 +307,20 @@ where
         match self.episodes.as_mut() {
             Some(episodes) => {
                 let tota_pages = episodes.pagination.get_total_pages();
-                let page = format!("Page {} of : {}", episodes.pagination.current_page, tota_pages);
-                let total = format!("Total episodes {}", episodes.pagination.total_items);
+                let page = format!("Page {}/{}", episodes.pagination.current_page, tota_pages);
+                let total = format!("{} episodes", episodes.pagination.total_items);
 
                 let mut episode_instructions = vec![
-                    "Scroll Down/Up ".into(),
+                    "Move ".into(),
                     Span::raw(" <j>/<k> ").style(*INSTRUCTIONS_STYLE),
-                    " Download episode ".into(),
-                    Span::raw(" <d> ").style(*INSTRUCTIONS_STYLE),
-                    " Download all episodes ".into(),
-                    Span::raw(" <a> ").style(*INSTRUCTIONS_STYLE),
+                    " Play ".into(),
+                    Span::raw(" <Enter> ").style(*INSTRUCTIONS_STYLE),
+                    " Resume ".into(),
+                    Span::raw(" <Tab> ").style(*INSTRUCTIONS_STYLE),
                 ];
-
-                if self.picker.is_some() {
-                    episode_instructions.push(" Read episode ".into());
-                    episode_instructions.push(Span::raw(" <r> ").style(*INSTRUCTIONS_STYLE));
-
-                    episode_instructions.push(" Read bookmark ".into());
-                    episode_instructions.push(Span::raw(" <Tab> ").style(*INSTRUCTIONS_STYLE));
+                if area.width >= 105 {
+                    episode_instructions.push(" Change order ".into());
+                    episode_instructions.push(Span::raw(" <t> ").style(*INSTRUCTIONS_STYLE));
                 }
 
                 let mut bottom_instructions: Vec<Span<'_>> = vec![
@@ -334,8 +332,8 @@ where
                     " Previous ".into(),
                     "<b>".to_span().style(*INSTRUCTIONS_STYLE),
                 ];
-                if !self.bookmark_state.auto_bookmark {
-                    bottom_instructions.push(" Bookmark episode ".into());
+                if !self.bookmark_state.auto_bookmark && area.width >= 100 {
+                    bottom_instructions.push(" Save progress ".into());
                     bottom_instructions.push("<m>".to_span().style(*INSTRUCTIONS_STYLE));
                 }
 
@@ -369,17 +367,18 @@ where
         let layout = Layout::horizontal([Constraint::Percentage(40), Constraint::Percentage(60)]);
         let [sorting_area, language_area] = layout.areas(area);
 
-        let order_title = format!("Order: {} ", match self.episode_filters.order {
-            EpisodeOrderBy::Descending => "Descending",
-            EpisodeOrderBy::Ascending => "Ascending",
+        let order_title = format!("Order: {} ", match (self.episode_filters.order, area.width < 100) {
+            (EpisodeOrderBy::Descending, true) => "Desc",
+            (EpisodeOrderBy::Ascending, true) => "Asc",
+            (EpisodeOrderBy::Descending, false) => "Descending",
+            (EpisodeOrderBy::Ascending, false) => "Ascending",
         });
 
-        Paragraph::new(Line::from(vec![
-            order_title.into(),
-            " Change order : ".into(),
-            Span::raw("<t>").style(*INSTRUCTIONS_STYLE),
-        ]))
-        .render(sorting_area, buf);
+        let mut order_line = vec![order_title.into(), Span::raw("<t>").style(*INSTRUCTIONS_STYLE)];
+        if area.width >= 100 {
+            order_line.insert(1, " Change: ".into());
+        }
+        Paragraph::new(Line::from(order_line)).render(sorting_area, buf);
 
         let languages_list_area = Rect::new(language_area.x, language_area.y, language_area.width, language_area.height + 10);
 
@@ -405,14 +404,13 @@ where
 
             StatefulWidget::render(available_language_list, languages_list_area, buf, &mut self.available_languages_state);
         } else {
-            Paragraph::new(Line::from(vec![
-                "Language: ".into(),
-                self.episode_filters.language.as_emoji().into(),
-                " | ".into(),
-                "Available languages: ".into(),
-                "<l>".bold().yellow(),
-            ]))
-            .render(language_area, buf);
+            let label = if area.width < 100 { "Audio: " } else { "Language: " };
+            let mut language_line =
+                vec![label.into(), self.episode_filters.language.as_emoji().into(), " ".into(), "<l>".bold().yellow()];
+            if area.width >= 100 {
+                language_line.insert(3, "Available: ".into());
+            }
+            Paragraph::new(Line::from(language_line)).render(language_area, buf);
         }
     }
 
@@ -564,9 +562,6 @@ where
     }
 
     fn read_episode(&mut self) {
-        if self.picker.is_none() {
-            return;
-        }
         self.state = PageState::SearchingEpisodeData;
         match self.get_current_selected_episode_mut() {
             Some(episode_selected) => {
@@ -974,32 +969,8 @@ where
         self.bookmark_state.phase = BookmarkPhase::FailedToFetch;
     }
 
-    fn mark_episode_as_read_in_db(&self, episode: &EpisodeToRead) {
-        let connection = Database::get_connection();
-
-        if let Ok(conn) = connection {
-            let database = Database::new(&conn);
-            let save_read_history_result = database.save_history(AnimeReadingHistorySave {
-                id: &self.anime.id,
-                title: &self.anime.title,
-                img_url: Some(&self.anime.cover_img_url),
-                episode: EpisodeToSaveHistory {
-                    id: &episode.id,
-                    title: &episode.title,
-                    translated_language: episode.language.as_iso_code(),
-                },
-                provider: self.anime_provider.name(),
-            });
-
-            if let Err(e) = save_read_history_result {
-                write_to_error_log(format!("error saving reading history in local db: {e}").into());
-            }
-        }
-    }
-
     fn read_episode_bookmarked(&mut self, episode: EpisodeToRead, list_of_episodes: ListOfEpisodes) {
         self.bookmark_state.phase = BookmarkPhase::default();
-        self.mark_episode_as_read_in_db(&episode);
 
         self.global_event_tx
             .as_ref()
@@ -1007,6 +978,8 @@ where
             .send(Events::ReadEpisode(episode, AnimeToRead {
                 title: self.anime.title.clone(),
                 anime_id: self.anime.id.clone(),
+                cover_img_url: self.anime.cover_img_url.clone(),
+                provider: self.anime_provider.name(),
                 list: list_of_episodes,
             }))
             .ok();
@@ -1061,11 +1034,6 @@ where
 
                 AnimePageEvents::ReadSuccesful(episode_to_read, list) => {
                     self.state = PageState::DisplayingEpisodes;
-                    let installment = episode_to_read.clone().installment_number.and_then(|vol| vol.parse::<u32>().ok());
-                    self.mark_episode_as_read_in_db(&episode_to_read);
-                    self.track_anime(self.anime_tracker.clone(), self.anime.title.clone(), episode_to_read.number.sort_key as u32, installment);
-
-                    self.local_event_tx.send(AnimePageEvents::CheckEpisodeStatus).ok();
 
                     self.global_event_tx
                         .as_ref()
@@ -1073,6 +1041,8 @@ where
                         .send(Events::ReadEpisode(episode_to_read, AnimeToRead {
                             title: self.anime.title.clone(),
                             anime_id: self.anime.id.clone(),
+                            cover_img_url: self.anime.cover_img_url.clone(),
+                            provider: self.anime_provider.name(),
                             list,
                         }))
                         .ok();
@@ -1187,9 +1157,9 @@ mod test {
 
     use self::mpsc::unbounded_channel;
     use super::*;
-    use crate::backend::database::EpisodeBookmarked;
     use crate::backend::anime_provider::Episode;
     use crate::backend::anime_provider::mock::MockAnimePageProvider;
+    use crate::backend::database::EpisodeBookmarked;
     use crate::backend::tracker::AnimeTracker;
     use crate::global::test_utils::TrackerTest;
     use crate::view::widgets::press_key;
@@ -1463,8 +1433,8 @@ mod test {
         assert!(!anime_page.download_process_started());
     }
 
-    #[test]
-    fn doesnt_go_to_reader_if_picker_is_none() {
+    #[tokio::test]
+    async fn starts_episode_playback_without_terminal_image_support() {
         let mut anime_page: AnimePage<MockAnimePageProvider, TrackerTest> =
             AnimePage::new(Anime::default(), None, MockAnimePageProvider::new().into());
 
@@ -1475,6 +1445,8 @@ mod test {
         anime_page.scroll_episode_down();
 
         anime_page.read_episode();
+
+        assert_eq!(PageState::SearchingEpisodeData, anime_page.state);
     }
 
     #[test]

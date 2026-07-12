@@ -31,7 +31,7 @@ jobs:
         run: cargo fmt --check
 
       - name: clippy
-        run: cargo clippy -- -D warnings
+        run: cargo clippy --all-targets --all-features -- -D warnings
 
 
 
@@ -40,7 +40,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-    name: Build and test manga tui
+    name: Build and test anime-tui
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
@@ -57,7 +57,7 @@ jobs:
         run: sudo apt install libdbus-1-dev pkg-config
 
       - name: check
-        run: cargo check --locked
+        run: cargo check --locked --all-targets
 
       - name: build
         run: cargo build --release --verbose
@@ -66,7 +66,7 @@ jobs:
         uses: taiki-e/install-action@nextest
 
       - name: Run tests
-        run: cargo nextest run --no-fail-fast
+        run: cargo nextest run --all-features --no-fail-fast
 
       - name: run ignored tests
         run: cargo nextest run -- --ignored

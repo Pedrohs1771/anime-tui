@@ -8,8 +8,8 @@ use ratatui::text::Line;
 use ratatui::widgets::{Block, Borders, List, ListItem, Paragraph, StatefulWidget, Widget, WidgetRef, Wrap};
 use tui_widget_list::PreRender;
 
+use crate::backend::anime_provider::{AnimeProviders, Languages, LatestEpisode};
 use crate::backend::database::AnimeHistoryResponse;
-use crate::backend::anime_provider::{Languages, LatestEpisode, AnimeProviders};
 use crate::global::CURRENT_LIST_ITEM_STYLE;
 use crate::utils::display_dates_since_publication;
 use crate::view::widgets::ModalBuilder;

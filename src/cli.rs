@@ -10,8 +10,8 @@ use strum::IntoEnumIterator;
 use strum_macros::Display;
 
 use crate::backend::APP_DATA_DIR;
+use crate::backend::anime_provider::{AnimeProviders, Languages};
 use crate::backend::error_log::write_to_error_log;
-use crate::backend::anime_provider::{Languages, AnimeProviders};
 use crate::backend::secrets::SecretStorage;
 use crate::backend::secrets::keyring::KeyringStorage;
 use crate::backend::tracker::anilist::{self, BASE_ANILIST_API_URL};

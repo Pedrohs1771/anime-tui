@@ -4,7 +4,7 @@ args = ["fmt", "--all",  "--check"]
 
 [tasks.clippy]
 command = "cargo"
-args = ["clippy", "--", "-D", "warnings"]
+args = ["clippy", "--all-targets", "--all-features", "--", "-D", "warnings"]
 
 [tasks.build]
 command = "cargo"
@@ -12,27 +12,16 @@ args = ["build"]
 
 [tasks.test]
 command = "cargo"
-args = ["test"]
+args = ["test", "--all-targets"]
 
 [tasks.check]
 command = "cargo"
-args = ["check"]
+args = ["check", "--all-targets"]
 
 [tasks.ignored-test]
 command = "cargo"
 args = ["test", "--", "--ignored"]
 
-
-[tasks.download-all]
-description = "Test all download formats"
-command = "cargo"
-args = ["test" , "backend::manga_downloader", "--", "--ignored"]
-
-
-[tasks.download]
-description = "Test only the specified download format, Example: cargo make download epub"
-command = "cargo"
-args = ["test" , "backend::manga_downloader::${@}", "--", "--ignored"]
 
 [tasks.full-ci]
 dependencies = [

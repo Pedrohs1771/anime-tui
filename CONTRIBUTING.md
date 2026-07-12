@@ -1,61 +1,50 @@
-# Contribution Guide
+# Contributing to anime-tui
 
-Thank you for considering contributing. Please review the guidelines below before making a contribution.
+Thanks for helping improve anime-tui. The project is being migrated from manga-tui, so changes should preserve working behavior while using anime-domain terminology and abstractions.
 
-## Reporting Issues
+## Development setup
 
-Before reporting, please check if an issue with the same content already exists.
-
-### Reporting Bugs
-
-When reporting a bug, please include the following information:
-
-- Application version
-- Terminal emulator and version being used
-- Instructions to replicate the bug you found like : do x then y happens
-- if posibble an error message found in the `manga-tui-error-logs.txt` file located where the `manga-tui` directory is, if you don't know the location of this directory run:
-
+Install Rust using the toolchain declared in `rust-toolchain.toml`. On Linux, the keyring dependency also needs D-Bus development headers:
 
 ```shell
-manga-tui --data-dir 
+# Debian/Ubuntu
+sudo apt install libdbus-1-dev pkg-config
 
-# or
+# Fedora
+sudo dnf install dbus-devel pkgconf-pkg-config
 
-manga-tui -d
+# Arch Linux
+sudo pacman -S dbus pkgconf
 ```
 
-### Setting up dev enviroment
+Install `mpv` to exercise video playback. A terminal with an image protocol, such as Kitty, WezTerm, iTerm2, or Ghostty, is required to display cover art; the rest of the application must remain usable without image support.
 
-Make sure you have installed [cargo make](https://github.com/sagiegurari/cargo-make)
+## Quality checks
 
-After cloning the repository run:
+Run the complete local gate before opening a pull request:
+
 ```shell
-cargo make
-```
-It will run all the ci workflow which consists of formatting, checking, building and testing the code (which includes both normal test and ignored tests)
-after it is done a directory called `./test_results` will be created which is where the download tests produce their output
-
-To run only the download test:
-```shell
-cargo make download-all
+cargo fmt --all -- --check
+cargo check --all-targets
+cargo test --all-targets
+cargo clippy --all-targets --all-features -- -D warnings
 ```
 
-Or if you only want to run one download format
-```shell
-cargo make download epub
-```
+If `cargo-make` is installed, `cargo make` runs the project task suite.
 
-### Suggesting Features
+## Reporting bugs
 
-New features are always welcome but they need to have a issue associated first to discuss ways for a feature to be implemented, what the feature would do and how it would be implemented
+Include:
 
-### Issues related to image rendering
+- anime-tui version and operating system;
+- terminal emulator and version;
+- `mpv --version` when playback is involved;
+- provider and anime/episode involved, without including private tokens or signed stream URLs;
+- exact reproduction steps;
+- the relevant message from `anime-tui-error-logs.txt`.
 
-On terminals which implement image protocols such as [Wezterm](https://wezfurlong.org/wezterm/index.html) [iTerm2](https://iterm2.com/) there may be issues with how images are render, I have only used Wezterm on linux <br /> 
+Use `anime-tui --data-dir` to locate application data and logs. Never attach AniList credentials, cookies, API tokens, or the complete local database.
 
-`manga-tui` will not render images on any other terminal that does not have image protocol, keep this in mind before making a issue about the image support  
+## Pull requests
 
-## Pull Requests
-
-Before making a pull request, please make an issue and then either fork this repo or make a branch that is intended to solve the issue
-
+Keep changes focused, add tests for behavior with meaningful failure risk, and document externally visible changes. Provider parsers should use saved fixtures in tests rather than relying exclusively on a live website. Preserve keyboard navigation, useful error states, and operation without terminal image support.

@@ -11,9 +11,9 @@ use crate::backend::tui::Events;
 use crate::global::INSTRUCTIONS_STYLE;
 use crate::utils::centered_rect;
 
+pub mod anime;
 pub mod feed;
 pub mod home;
-pub mod anime;
 pub mod player;
 pub mod search;
 

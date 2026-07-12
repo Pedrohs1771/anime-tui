@@ -1,43 +1,22 @@
-# Stage 1: Build the binary
-FROM rust:latest as builder
+FROM rust:latest AS builder
 WORKDIR /app
 
-# copy over your manifests
-COPY ./Cargo.lock ./Cargo.lock
-COPY ./Cargo.toml ./Cargo.toml
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libdbus-1-dev libssl-dev pkg-config \
+    && rm -rf /var/lib/apt/lists/*
 
-COPY  ./manga-tui-config.toml ./manga-tui-config.toml
-COPY ./src ./src
-# Install required native libraries
-RUN apt-get update && apt-get install -y \
-        libdbus-1-dev pkg-config \
-        openssl \ 
-        libssl-dev \
-        pkg-config \
-        && rm -rf /var/lib/apt/lists/*
-
+COPY Cargo.toml Cargo.lock ./
+COPY src ./src
 RUN cargo build --release
 
-# Stage 2: Create a minimal runtime image
-FROM debian:latest
+FROM debian:bookworm-slim
 WORKDIR /app
-COPY --from=builder /app/target/release/manga-tui .
 
-COPY  ./manga-tui-config.toml ./manga-tui-config.toml
-COPY ./src ./src
-# Install required native libraries
-RUN apt-get update && apt-get install -y \
-        libdbus-1-dev pkg-config \
-        openssl \ 
-        libssl-dev \
-        pkg-config \
-        && rm -rf /var/lib/apt/lists/*
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates libdbus-1-3 mpv \
+    && rm -rf /var/lib/apt/lists/*
 
+COPY --from=builder /app/target/release/anime-tui /usr/local/bin/anime-tui
 
-# Set the terminal environment
 ENV TERM=xterm-256color
-
-
-# Command to run the application
-CMD ["./manga-tui"]
-
+ENTRYPOINT ["anime-tui"]

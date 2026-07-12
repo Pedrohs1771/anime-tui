@@ -9,9 +9,9 @@ use ratatui_image::picker::{Picker, ProtocolType};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::task::JoinHandle;
 
-use super::anime_provider::{EpisodeToRead, Anime, AnimeProvider};
+use super::anime_provider::{Anime, AnimeProvider, EpisodeToRead};
 use super::tracker::AnimeTracker;
-use crate::view::app::{App, AppState, AnimeToRead};
+use crate::view::app::{AnimeToRead, App, AppState};
 use crate::view::widgets::Component;
 
 pub enum Action {

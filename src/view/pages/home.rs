@@ -1,5 +1,4 @@
 use std::sync::Arc;
-use std::time::Duration;
 
 use crossterm::event::{KeyCode, KeyEvent};
 use image::DynamicImage;
@@ -14,8 +13,8 @@ use ratatui_image::picker::Picker;
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use tokio::task::JoinSet;
 
-use crate::backend::error_log::{ErrorType, write_to_error_log};
 use crate::backend::anime_provider::{HomePageAnimeProvider, PopularAnime, RecentlyAddedAnime};
+use crate::backend::error_log::{ErrorType, write_to_error_log};
 use crate::backend::tui::Events;
 use crate::common::ImageState;
 use crate::global::INSTRUCTIONS_STYLE;
@@ -157,23 +156,38 @@ where
             vertical: 1,
         });
 
-        let instructions = Line::from(vec![
-            "Next ".into(),
-            Span::raw("<w>").style(*INSTRUCTIONS_STYLE),
-            " previous ".into(),
-            Span::raw("<b>").style(*INSTRUCTIONS_STYLE),
-            " read ".into(),
-            Span::raw("<r>").style(*INSTRUCTIONS_STYLE),
-            format!(
-                " No.{} Total : {}",
-                self.carrousel_popular_animes.current_item_visible_index,
-                self.carrousel_popular_animes.items.len()
-            )
-            .into(),
-        ]);
+        let instructions = if area.width < 100 {
+            Line::from(vec![
+                Span::raw("<w>/<b>").style(*INSTRUCTIONS_STYLE),
+                " move  ".into(),
+                Span::raw("<r>").style(*INSTRUCTIONS_STYLE),
+                " open  ".into(),
+                format!(
+                    "{}/{}",
+                    self.carrousel_popular_animes.current_item_visible_index.saturating_add(1),
+                    self.carrousel_popular_animes.items.len()
+                )
+                .into(),
+            ])
+        } else {
+            Line::from(vec![
+                "Next ".into(),
+                Span::raw("<w>").style(*INSTRUCTIONS_STYLE),
+                " previous ".into(),
+                Span::raw("<b>").style(*INSTRUCTIONS_STYLE),
+                " open ".into(),
+                Span::raw("<r>").style(*INSTRUCTIONS_STYLE),
+                format!(
+                    " No.{} Total: {}",
+                    self.carrousel_popular_animes.current_item_visible_index.saturating_add(1),
+                    self.carrousel_popular_animes.items.len()
+                )
+                .into(),
+            ])
+        };
 
         Block::bordered()
-            .title(Line::from(vec!["Popular new titles".bold()]))
+            .title(Line::from(vec!["Popular anime".bold()]))
             .title_bottom(instructions)
             .render(area, buf);
 
@@ -308,19 +322,20 @@ where
     }
 
     fn search_popular_animes_cover(&mut self) {
-        std::thread::sleep(Duration::from_millis(250));
         let animes = self.carrousel_popular_animes.items.clone();
 
         let tx = self.local_event_tx.clone();
         let client = Arc::clone(&self.anime_provider);
-        self.tasks.spawn(async move {
-            for item in animes {
+        for item in animes {
+            let tx = tx.clone();
+            let client = Arc::clone(&client);
+            self.tasks.spawn(async move {
                 let response = client.get_image(&item.anime.cover_img_url).await;
                 if let Ok(res) = response {
                     tx.send(HomeEvents::LoadCover(Some(res), item.anime.id)).ok();
                 }
-            }
-        });
+            });
+        }
     }
 
     fn search_recently_added_animes(&mut self) {
@@ -354,21 +369,21 @@ where
     }
 
     fn search_recently_added_animes_cover(&mut self) {
-        std::thread::sleep(Duration::from_millis(250));
-
         let animes = self.carrousel_recently_added.items.clone();
         let tx = self.local_event_tx.clone();
         let client = Arc::clone(&self.anime_provider);
-        self.tasks.spawn(async move {
-            for item in animes {
+        for item in animes {
+            let tx = tx.clone();
+            let client = Arc::clone(&client);
+            self.tasks.spawn(async move {
                 let response = client.get_image(&item.anime.cover_img_url).await;
                 if let Ok(res) = response {
                     tx.send(HomeEvents::LoadRecentlyAddedAnimesCover(Some(res), item.anime.id)).ok();
                 } else {
                     tx.send(HomeEvents::LoadRecentlyAddedAnimesCover(None, item.anime.id)).ok();
                 }
-            }
-        });
+            });
+        }
     }
 
     fn load_recently_added_animes_cover(&mut self, maybe_cover: Option<DynamicImage>, id: String) {
@@ -398,15 +413,25 @@ where
             vertical: 1,
         });
 
-        let instructions = Line::from(vec![
-            "Recently added animes | ".into(),
-            "Move right ".into(),
-            Span::raw("<l>").style(*INSTRUCTIONS_STYLE),
-            " Move left ".into(),
-            Span::raw(" <h> ").style(*INSTRUCTIONS_STYLE),
-            " Read ".into(),
-            Span::raw("<Enter>").style(*INSTRUCTIONS_STYLE),
-        ]);
+        let instructions = if recently_added_animes_area.width < 100 {
+            Line::from(vec![
+                "Recently added | ".into(),
+                Span::raw("<h>/<l>").style(*INSTRUCTIONS_STYLE),
+                " move  ".into(),
+                Span::raw("<Enter>").style(*INSTRUCTIONS_STYLE),
+                " open".into(),
+            ])
+        } else {
+            Line::from(vec![
+                "Recently added anime | ".into(),
+                "Move right ".into(),
+                Span::raw("<l>").style(*INSTRUCTIONS_STYLE),
+                " Move left ".into(),
+                Span::raw(" <h> ").style(*INSTRUCTIONS_STYLE),
+                " Open ".into(),
+                Span::raw("<Enter>").style(*INSTRUCTIONS_STYLE),
+            ])
+        };
 
         Block::bordered().title(instructions).render(recently_added_animes_area, buf);
 
@@ -414,7 +439,10 @@ where
     }
 
     fn render_app_information(&mut self, area: Rect, buf: &mut Buffer) {
-        let layout = Layout::horizontal([Constraint::Fill(1), Constraint::Fill(1)]).margin(1).split(area);
+        let inner = area.inner(Margin {
+            horizontal: 1,
+            vertical: 1,
+        });
 
         Block::bordered().render(area, buf);
 
@@ -424,7 +452,7 @@ where
                 Line::from(vec![format!("Using: {}", self.anime_provider.name()).into()]),
                 Line::from(vec!["Support this project ".into(), "<g>".to_span().style(*INSTRUCTIONS_STYLE)]),
             ]),
-            layout[0],
+            inner,
             buf,
         )
     }

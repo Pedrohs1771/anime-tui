@@ -1,5 +1,5 @@
 {
-  description = "Flake for manga-tui, a terminal manga reader and downloader";
+  description = "Flake for anime-tui, a terminal anime browser, player, and tracker";
 
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";

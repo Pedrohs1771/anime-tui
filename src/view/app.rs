@@ -9,13 +9,13 @@ use ratatui::widgets::{Block, Borders, Tabs, Widget};
 use ratatui_image::picker::Picker;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
+use self::anime::AnimePage;
 use self::feed::Feed;
 use self::home::Home;
-use self::anime::AnimePage;
 use self::player::AnimePlayer;
 use self::search::{InputMode, SearchPage};
 use super::widgets::Component;
-use crate::backend::anime_provider::{EpisodeToRead, ListOfEpisodes, Anime, AnimeProvider, AnimeProviders, Pagination};
+use crate::backend::anime_provider::{Anime, AnimeProvider, AnimeProviders, EpisodeToRead, ListOfEpisodes, Pagination};
 use crate::backend::tracker::AnimeTracker;
 use crate::backend::tui::{Action, Events};
 use crate::config::AnimeTuiConfig;
@@ -33,6 +33,8 @@ pub enum AppState {
 pub struct AnimeToRead {
     pub title: String,
     pub anime_id: String,
+    pub cover_img_url: String,
+    pub provider: AnimeProviders,
     pub list: ListOfEpisodes,
 }
 
@@ -72,8 +74,8 @@ where
     type Actions = Action;
 
     fn render(&mut self, area: Rect, frame: &mut Frame<'_>) {
-        if self.anime_player_page.is_some() && self.current_tab == SelectedPage::PlayerTab {
-            self.anime_player_page.as_mut().unwrap().render(area, frame);
+        if let (Some(player_page), SelectedPage::PlayerTab) = (&mut self.anime_player_page, self.current_tab) {
+            player_page.render(area, frame);
         } else {
             let main_layout = Layout::vertical([Constraint::Percentage(6), Constraint::Percentage(94)]);
 
@@ -104,9 +106,9 @@ where
 
             Events::Error(message) => self.display_error_message(message),
 
-            Events::GoBackAnimePage => {
-                if self.current_tab == SelectedPage::PlayerTab && self.anime_player_page.is_some() {
-                    self.anime_player_page.as_mut().unwrap().clean_up();
+            Events::GoBackAnimePage if self.current_tab == SelectedPage::PlayerTab => {
+                if let Some(player_page) = self.anime_player_page.as_mut() {
+                    player_page.clean_up();
                     self.current_tab = SelectedPage::AnimeTab;
                 }
             },
@@ -156,9 +158,8 @@ where
                 filters_state,
                 filter_widget,
                 Pagination::from_first_page(match which_provider {
+                    AnimeProviders::AnimeFire | AnimeProviders::AnimesOnline => 10,
                     AnimeProviders::Fixture => 10,
-                    
-                    
                 }),
             )
             .with_global_sender(global_event_tx.clone()),
@@ -189,7 +190,7 @@ where
             SelectedPage::Search => 1,
             SelectedPage::Feed => 2,
             SelectedPage::AnimeTab => {
-                titles.push(" 📖 Anime page");
+                titles.push(" 🎬 Anime");
                 3
             },
             _ => 0,
@@ -290,10 +291,8 @@ where
                         self.global_event_tx.send(Events::GoSearchPage).ok();
                     }
                 },
-                KeyCode::Char('o') | KeyCode::F(3) => {
-                    if self.current_tab != SelectedPage::PlayerTab {
-                        self.global_event_tx.send(Events::GoFeedPage).ok();
-                    }
+                KeyCode::Char('o') | KeyCode::F(3) if self.current_tab != SelectedPage::PlayerTab => {
+                    self.global_event_tx.send(Events::GoFeedPage).ok();
                 },
 
                 _ => {},
@@ -335,12 +334,8 @@ where
         self.feed_page.clean_up();
         self.current_tab = SelectedPage::PlayerTab;
 
-        let mut anime_reader = AnimePlayer::new(
-            episode_to_read,
-            anime_to_read.list,
-            anime_tracker,
-        )
-        .with_global_sender(self.global_event_tx.clone());
+        let mut anime_reader =
+            AnimePlayer::new(episode_to_read, anime_to_read, anime_tracker).with_global_sender(self.global_event_tx.clone());
 
         let config = AnimeTuiConfig::get();
 
@@ -348,7 +343,7 @@ where
             anime_reader.set_auto_bookmark();
         }
 
-        anime_reader.init_fetching_pages();
+        anime_reader.queue_playback();
 
         self.anime_player_page = Some(anime_reader);
     }
@@ -463,8 +458,8 @@ mod tests {
     use pretty_assertions::assert_eq;
 
     use super::*;
-    use crate::backend::anime_provider::mock::{MockFilterState, MockFiltersHandler, MockAnimePageProvider, MockWidgetFilter};
-    use crate::backend::anime_provider::{Languages, SortedInstallments, Installments};
+    use crate::backend::anime_provider::mock::{MockAnimePageProvider, MockFilterState, MockFiltersHandler, MockWidgetFilter};
+    use crate::backend::anime_provider::{Installments, Languages, SortedInstallments};
     use crate::backend::tracker::AnimeTracker;
     use crate::global::test_utils::TrackerTest;
     use crate::view::widgets::press_key;
@@ -565,7 +560,10 @@ mod tests {
         let episode_to_read = EpisodeToRead {
             id: "some_id".to_string(),
             title: "some_title".to_string(),
-            number: crate::backend::anime_provider::EpisodeNumber { sort_key: 1.0, raw: "1".to_string() },
+            number: crate::backend::anime_provider::EpisodeNumber {
+                sort_key: 1.0,
+                raw: "1".to_string(),
+            },
             installment_number: Some("1".to_string()),
             num_page_bookmarked: None,
             language: Languages::default(),
@@ -586,6 +584,8 @@ mod tests {
             AnimeToRead {
                 title: "some_title".to_string(),
                 anime_id: "some_anime_id".to_string(),
+                cover_img_url: String::new(),
+                provider: AnimeProviders::Fixture,
                 list: list_of_episode.clone(),
             },
             Some(anime_tracker),

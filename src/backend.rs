@@ -10,12 +10,13 @@ use self::error_log::create_error_logs_files;
 use crate::config::build_config_file;
 use crate::logger::ILogger;
 
+pub mod anime_provider;
 pub mod cache;
 pub mod database;
 pub mod error_log;
 pub mod html_parser;
-pub mod anime_provider;
 pub mod migration;
+pub mod mpv;
 pub mod release_notifier;
 pub mod secrets;
 pub mod tracker;
@@ -61,7 +62,8 @@ impl AppDirectories {
         let base_directory = self.to_string();
         match self {
             Self::History => PathBuf::from(base_directory).join(DATABASE_FILE),
-            Self::ErrorLogs => PathBuf::from(base_directory).join(ERROR_LOGS_FILE),            Self::AnimeDownloads => PathBuf::from(base_directory),
+            Self::ErrorLogs => PathBuf::from(base_directory).join(ERROR_LOGS_FILE),
+            Self::AnimeDownloads => PathBuf::from(base_directory),
         }
     }
 }

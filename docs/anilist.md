@@ -1,61 +1,34 @@
-# Anilist integration (as of v0.5.0)
+# AniList integration
 
-## Steps to set it up (Method 1)
+anime-tui can synchronize anime list status and episode progress with AniList. Precise playback time remains local because AniList tracks completed episode numbers, not seconds watched.
 
-1. Login to your anilist account and go to Settings / Developer / Create new client
-Name it whatever you like and put in `Redirect URL`the following : `https://anilist.co/api/v2/oauth/pin`
-![image](https://github.com/user-attachments/assets/e0b1ece6-bbee-441e-9d09-0042f6a85ea8)
+## Setup using the system keyring
 
-2. Run this command to provide your access token, follow the instructions and make sure you are logged in to your anilist account
+1. Sign in to AniList and create a client under **Settings → Developer**.
+2. Run the setup command and follow the prompts:
 
-```shell
-./manga-tui  anilist init
-```
+   ```shell
+   anime-tui anilist init
+   ```
 
-3. Run this command to check if everything is setup correctly
+3. Verify the stored credentials:
 
-```shell
-./manga-tui  anilist check
-```
+   ```shell
+   anime-tui anilist check
+   ```
 
-4. Now just run `./manga-tui` and read manga as always, you should see your reading history being updated in your anilist account
+Credentials entered through the setup command are stored through the operating system keyring.
 
+## Setup using the config file
 
-## If you can't provide your anilist credentials from the terminal following Method 1
-
-Provide both `client_id` and `access_token` in the `config.toml`
-
-The config file is located at `XDG_CONFIG_HOME/manga-tui/config.toml`, to know where it is you can run:
-
-```shell
-manga-tui --config-dir 
-
-# or
-
-manga-tui -c
-```
+Run `anime-tui --config-dir` to locate `config.toml`, then configure:
 
 ```toml
-# Enable / disable tracking reading history with services like `anilist`
-# values: true, false
-# default: true
 track_reading_history = true
 
-# ...
-# Anilist-related config, if you want `manga-tui` to read your anilist credentials from this file then place them here
 [anilist]
-# Your client id from your anilist account
-# leave it as an empty string "" if you don't want to use the config file to read your anilist credentials
-# values: string
-# default: ""
 client_id = ""
-
-# Your acces token from your anilist account
-# leave it as an empty string "" if you don't want to use the config file to read your anilist credentials
-# values: string
-# default: ""
 access_token = ""
 ```
 
-if you wish to stop using your credentials from config file then leave either `client_id` or `access_token` empty
-or set `track_reading_history` to `false` 
+Leave either credential empty, or set `track_reading_history = false`, to disable synchronization from the config file. Do not commit or share a config file containing an access token.

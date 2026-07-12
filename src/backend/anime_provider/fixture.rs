@@ -1,7 +1,9 @@
-use super::*;
 use std::future::Future;
+
 use bytes::Bytes;
 use image::{DynamicImage, RgbaImage};
+
+use super::*;
 
 #[derive(Clone, Default)]
 pub struct FixtureAnimeProvider;
@@ -14,17 +16,13 @@ impl ProviderIdentity for FixtureAnimeProvider {
 
 impl GetRawImage for FixtureAnimeProvider {
     fn get_raw_image(&self, _url: &str) -> impl Future<Output = Result<Bytes, Box<dyn Error>>> + Send {
-        Box::pin(async {
-            Ok(Bytes::new())
-        })
+        Box::pin(async { Ok(Bytes::new()) })
     }
 }
 
 impl DecodeBytesToImage for FixtureAnimeProvider {
     fn get_image(&self, _cover_img_url: &str) -> impl Future<Output = Result<DynamicImage, Box<dyn Error>>> + Send {
-        Box::pin(async {
-            Ok(DynamicImage::ImageRgba8(RgbaImage::new(100, 100)))
-        })
+        Box::pin(async { Ok(DynamicImage::ImageRgba8(RgbaImage::new(100, 100))) })
     }
 }
 
@@ -51,23 +49,19 @@ impl SearchAnimeById for FixtureAnimeProvider {
 impl HomePageAnimeProvider for FixtureAnimeProvider {
     fn get_popular_animes(&self) -> impl Future<Output = Result<Vec<PopularAnime>, Box<dyn Error>>> + Send {
         Box::pin(async {
-            Ok(vec![
-                PopularAnime {
-                    id: "1".to_string(),
-                    title: "Popular Fixture 1".to_string(),
-                    genres: vec![],
-                    description: "Desc".to_string(),
-                    status: Some(AnimeStatus::Ongoing),
-                    cover_img_url: "url".to_string(),
-                }
-            ])
+            Ok(vec![PopularAnime {
+                id: "1".to_string(),
+                title: "Popular Fixture 1".to_string(),
+                genres: vec![],
+                description: "Desc".to_string(),
+                status: Some(AnimeStatus::Ongoing),
+                cover_img_url: "url".to_string(),
+            }])
         })
     }
-    
+
     fn get_recently_added_animes(&self) -> impl Future<Output = Result<Vec<RecentlyAddedAnime>, Box<dyn Error>>> + Send {
-        Box::pin(async {
-            Ok(vec![])
-        })
+        Box::pin(async { Ok(vec![]) })
     }
 }
 
@@ -78,9 +72,7 @@ impl GetEpisodePages for FixtureAnimeProvider {
         _anime_id: &str,
         _image_quality: ImageQuality,
     ) -> impl Future<Output = Result<Vec<EpisodePageUrl>, Box<dyn Error>>> + Send {
-        Box::pin(async {
-            Ok(vec![])
-        })
+        Box::pin(async { Ok(vec![]) })
     }
 }
 
@@ -109,9 +101,7 @@ impl FetchEpisodeBookmarked for FixtureAnimeProvider {
         &self,
         _episode: EpisodeBookmarked,
     ) -> impl Future<Output = Result<(EpisodeToRead, ListOfEpisodes), Box<dyn Error>>> + Send {
-        Box::pin(async {
-            Err("Not implemented".into())
-        })
+        Box::pin(async { Err("Not implemented".into()) })
     }
 }
 
@@ -121,9 +111,7 @@ impl GoToReadEpisode for FixtureAnimeProvider {
         _episode_id: &str,
         _anime_id: &str,
     ) -> impl Future<Output = Result<(EpisodeToRead, ListOfEpisodes), Box<dyn Error>>> + Send {
-        Box::pin(async {
-            Err("Not implemented".into())
-        })
+        Box::pin(async { Err("Not implemented".into()) })
     }
 }
 
@@ -136,32 +124,28 @@ impl AnimePageProvider for FixtureAnimeProvider {
     ) -> impl Future<Output = Result<GetEpisodesResponse, Box<dyn Error>>> + Send {
         Box::pin(async {
             Ok(GetEpisodesResponse {
-                episodes: vec![
-                    Episode {
-                        id: "e1".to_string(),
-                        id_safe_for_download: "e1".to_string(),
-                        anime_id: "a1".to_string(),
-                        title: "Episode 1".to_string(),
-                        language: Languages::English,
-                        episode_number: "1".to_string(),
-                        installment_number: Some("1".to_string()),
-                        scanlator: None,
-                        publication_date: None,
-                    }
-                ],
+                episodes: vec![Episode {
+                    id: "e1".to_string(),
+                    id_safe_for_download: "e1".to_string(),
+                    anime_id: "a1".to_string(),
+                    title: "Episode 1".to_string(),
+                    language: Languages::English,
+                    episode_number: "1".to_string(),
+                    installment_number: Some("1".to_string()),
+                    scanlator: None,
+                    publication_date: None,
+                }],
                 total_episodes: 1,
             })
         })
     }
-    
+
     fn get_all_episodes(
         &self,
         _anime_id: &str,
         _language: Languages,
     ) -> impl Future<Output = Result<Vec<Episode>, Box<dyn Error>>> + Send {
-        Box::pin(async {
-            Ok(vec![])
-        })
+        Box::pin(async { Ok(vec![]) })
     }
 }
 
@@ -179,33 +163,43 @@ impl EventHandler for FixtureFilterProvider {
     fn handle_events(&mut self, _events: Events) {}
 }
 
-
 static STATE: () = ();
 
 impl FiltersHandler for FixtureFilterProvider {
     type InnerState = ();
-    fn toggle(&mut self) { self.is_open = !self.is_open; }
-    fn is_open(&self) -> bool { self.is_open }
-    fn get_state(&self) -> &Self::InnerState { &STATE }
-    fn is_typing(&self) -> bool { false }
-}
 
+    fn toggle(&mut self) {
+        self.is_open = !self.is_open;
+    }
+
+    fn is_open(&self) -> bool {
+        self.is_open
+    }
+
+    fn get_state(&self) -> &Self::InnerState {
+        &STATE
+    }
+
+    fn is_typing(&self) -> bool {
+        false
+    }
+}
 
 #[derive(Default)]
 pub struct FixtureFilterWidget;
 
 impl StatefulWidgetFrame for FixtureFilterWidget {
     type State = FixtureFilterProvider;
+
     fn render(&mut self, _area: ratatui::layout::Rect, _frame: &mut ratatui::Frame<'_>, _state: &mut Self::State) {}
 }
 impl FiltersWidget for FixtureFilterWidget {
     type FilterState = FixtureFilterProvider;
 }
 
-
 impl SearchPageProvider for FixtureAnimeProvider {
-    type InnerState = ();
     type FiltersHandler = FixtureFilterProvider;
+    type InnerState = ();
     type Widget = FixtureFilterWidget;
 
     fn search_animes(
@@ -226,9 +220,7 @@ impl SearchPageProvider for FixtureAnimeProvider {
 
 impl FeedPageProvider for FixtureAnimeProvider {
     fn get_latest_episodes(&self, _anime_id: &str) -> impl Future<Output = Result<Vec<LatestEpisode>, Box<dyn Error>>> + Send {
-        Box::pin(async {
-            Ok(vec![])
-        })
+        Box::pin(async { Ok(vec![]) })
     }
 }
 

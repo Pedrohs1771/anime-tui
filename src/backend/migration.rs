@@ -317,7 +317,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::backend::anime_provider::{Languages, AnimeProviders};
+    use crate::backend::anime_provider::{AnimeProviders, Languages};
     use crate::backend::migration::migrate_version_0_4_0;
     use crate::logger::DefaultLogger;
 

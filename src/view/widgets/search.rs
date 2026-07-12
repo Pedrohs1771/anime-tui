@@ -7,7 +7,7 @@ use ratatui_image::Image;
 use throbber_widgets_tui::{Throbber, ThrobberState};
 use tui_widget_list::PreRender;
 
-use crate::backend::anime_provider::{Genres, AnimeStatus, SearchAnime};
+use crate::backend::anime_provider::{AnimeStatus, Genres, SearchAnime};
 use crate::common::ImageState;
 use crate::global::CURRENT_LIST_ITEM_STYLE;
 

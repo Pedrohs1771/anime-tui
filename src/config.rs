@@ -245,15 +245,15 @@ impl ConfigParam for DefaultAnimeProvider {
     }
 
     fn comments(&self) -> &'static str {
-        "Sets which anime provider will be used when running anime-tui, \n# you can override it by running anime-tui with the -p flag like this: anime-tui -p weebcentral"
+        "Sets which anime provider will be used when running anime-tui"
     }
 
     fn values(&self) -> &'static str {
-        "mangadex, weebcentral, mangapill"
+        "anime-fire, animes-online, fixture"
     }
 
     fn defaults(&self) -> &'static str {
-        r#""fixture""#
+        r#""anime-fire""#
     }
 }
 
@@ -792,7 +792,7 @@ mod tests {
 
         "#;
 
-        let updated_config = config.prepend_missing_config_param(&existing_file_content)?;
+        let updated_config = config.prepend_missing_config_param(existing_file_content)?;
 
         let expected = toml::Table::from_str(&updated_config)?;
 

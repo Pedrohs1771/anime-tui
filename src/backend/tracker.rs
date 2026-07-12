@@ -1,7 +1,7 @@
 use std::error::Error;
 
-use futures::Future;
 use anime_tui::SearchTerm;
+use futures::Future;
 use serde::{Deserialize, Serialize};
 
 pub mod anilist;

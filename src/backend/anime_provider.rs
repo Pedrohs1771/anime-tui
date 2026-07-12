@@ -4,10 +4,10 @@ use std::fmt::Display;
 use std::future::Future;
 use std::io::Cursor;
 
+use anime_tui::{SearchTerm, SortedVec};
 use bytes::Bytes;
 use chrono::NaiveDate;
 use image::{DynamicImage, GenericImageView, ImageReader};
-use anime_tui::{SearchTerm, SortedVec};
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::Span;
 use reqwest::Url;
@@ -21,10 +21,10 @@ use crate::config::ImageQuality;
 use crate::global::PREFERRED_LANGUAGE;
 use crate::view::widgets::StatefulWidgetFrame;
 
+pub mod anime_fire;
+pub mod animes_online;
 pub mod filters;
 pub mod fixture;
-
-
 
 #[derive(Debug, Default, PartialEq, Eq, Clone, Serialize, Deserialize)]
 pub enum InstallmentKind {
@@ -52,7 +52,6 @@ impl Default for EpisodeNumber {
         }
     }
 }
-
 
 impl std::str::FromStr for EpisodeNumber {
     type Err = std::convert::Infallible;
@@ -203,8 +202,6 @@ pub enum Languages {
     // Some language that is missing from this `list`
     Unkown,
 }
-
-
 
 impl Languages {
     pub fn as_emoji(self) -> &'static str {
@@ -529,7 +526,10 @@ impl ListOfEpisodes {
     }
 
     pub fn get_previous_episode_in_previous_installment(&self, installment: &str, episode_number: f64) -> Option<EpisodeReader> {
-        let previous_installment = self.installments.search_previous_installment(installment).filter(|vol| vol.installment != installment)?;
+        let previous_installment = self
+            .installments
+            .search_previous_installment(installment)
+            .filter(|vol| vol.installment != installment)?;
 
         previous_installment
             .episodes
@@ -696,10 +696,16 @@ pub struct EpisodePageUrl {
 /// 1. determine which anime provider to use when running anime-tui
 /// 2. apply specific configuration for each provider, for example `manganato` provides larger paginations sizes than `mangadex`
 ///    since `mangadex` has been the first anime provider it is the default
-#[derive(Debug, Clone, Copy, Display, Default, clap::ValueEnum, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Display, Default, clap::ValueEnum, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AnimeProviders {
     #[default]
+    #[serde(rename = "anime-fire")]
+    #[strum(to_string = "anime-fire")]
+    AnimeFire,
+    #[serde(rename = "animes-online")]
+    #[strum(to_string = "animes-online")]
+    AnimesOnline,
     #[strum(to_string = "fixture")]
     Fixture,
 }
@@ -713,7 +719,10 @@ pub trait DecodeBytesToImage: GetRawImage + Clone + Send + Sync {
         Box::pin(async {
             let raw_image_bytes = self.get_raw_image(cover_img_url).await?;
 
-            let image = ImageReader::new(Cursor::new(raw_image_bytes)).with_guessed_format()?.decode()?;
+            let image = tokio::task::spawn_blocking(move || {
+                ImageReader::new(Cursor::new(raw_image_bytes)).with_guessed_format()?.decode()
+            })
+            .await??;
 
             Ok(image)
         })
@@ -1259,17 +1268,20 @@ mod tests {
 
     #[test]
     fn sorted_installments_searches_next_installment() {
-        let installment_to_search: Installments = Installments { kind: InstallmentKind::TvSeason,
+        let installment_to_search: Installments = Installments {
+            kind: InstallmentKind::TvSeason,
             installment: "2".to_string(),
             episodes: SortedEpisodes::new(vec![EpisodeReader::default()]),
         };
 
-        let other: Installments = Installments { kind: InstallmentKind::TvSeason,
+        let other: Installments = Installments {
+            kind: InstallmentKind::TvSeason,
             installment: "1".to_string(),
             episodes: SortedEpisodes::new(vec![EpisodeReader::default()]),
         };
 
-        let no_installment: Installments = Installments { kind: InstallmentKind::TvSeason,
+        let no_installment: Installments = Installments {
+            kind: InstallmentKind::TvSeason,
             installment: "none".to_string(),
             episodes: SortedEpisodes::new(vec![EpisodeReader::default()]),
         };
@@ -1287,12 +1299,14 @@ mod tests {
 
     #[test]
     fn sorted_installments_searches_previous_installment() {
-        let installment_to_search: Installments = Installments { kind: InstallmentKind::TvSeason,
+        let installment_to_search: Installments = Installments {
+            kind: InstallmentKind::TvSeason,
             installment: "1".to_string(),
             episodes: SortedEpisodes::new(vec![EpisodeReader::default()]),
         };
 
-        let other: Installments = Installments { kind: InstallmentKind::TvSeason,
+        let other: Installments = Installments {
+            kind: InstallmentKind::TvSeason,
             installment: "3".to_string(),
             episodes: SortedEpisodes::new(vec![EpisodeReader::default()]),
         };
@@ -1327,7 +1341,8 @@ mod tests {
 
         list_of_episodes.push(episode_to_search.clone());
 
-        list_of_installments.push(Installments { kind: InstallmentKind::TvSeason,
+        list_of_installments.push(Installments {
+            kind: InstallmentKind::TvSeason,
             installment: "1".to_string(),
             episodes: SortedEpisodes::new(list_of_episodes),
         });
@@ -1364,7 +1379,8 @@ mod tests {
             installment: "1".to_string(),
         });
 
-        list_of_installments.push(Installments { kind: InstallmentKind::TvSeason,
+        list_of_installments.push(Installments {
+            kind: InstallmentKind::TvSeason,
             installment: "1".to_string(),
             episodes: SortedEpisodes::new(list_of_episodes),
         });
@@ -1397,12 +1413,14 @@ mod tests {
             installment: "1".to_string(),
         });
 
-        list_of_installments.push(Installments { kind: InstallmentKind::TvSeason,
+        list_of_installments.push(Installments {
+            kind: InstallmentKind::TvSeason,
             installment: "1".to_string(),
             episodes: SortedEpisodes::new(list_of_episodes),
         });
 
-        list_of_installments.push(Installments { kind: InstallmentKind::TvSeason,
+        list_of_installments.push(Installments {
+            kind: InstallmentKind::TvSeason,
             installment: "2".to_string(),
             episodes: SortedEpisodes::new(vec![episode_to_search.clone()]),
         });
@@ -1437,7 +1455,8 @@ mod tests {
 
         list_of_episodes.push(episode_to_search.clone());
 
-        list_of_installments.push(Installments { kind: InstallmentKind::TvSeason,
+        list_of_installments.push(Installments {
+            kind: InstallmentKind::TvSeason,
             installment: "1".to_string(),
             episodes: SortedEpisodes::new(list_of_episodes),
         });
@@ -1489,12 +1508,14 @@ mod tests {
             ..Default::default()
         });
 
-        list_of_installments.push(Installments { kind: InstallmentKind::TvSeason,
+        list_of_installments.push(Installments {
+            kind: InstallmentKind::TvSeason,
             installment: "1".to_string(),
             episodes: SortedEpisodes::new(vec![episode_to_search_1.clone(), episode_to_search_2.clone()]),
         });
 
-        list_of_installments.push(Installments { kind: InstallmentKind::TvSeason,
+        list_of_installments.push(Installments {
+            kind: InstallmentKind::TvSeason,
             installment: "2".to_string(),
             episodes: SortedEpisodes::new(list_of_episodes),
         });

@@ -1,8 +1,8 @@
 use strum_macros::{Display, EnumCount, EnumIter, FromRepr};
 
+pub mod anime;
 pub mod feed;
 pub mod home;
-pub mod anime;
 pub mod player;
 pub mod search;
 

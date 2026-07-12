@@ -48,8 +48,8 @@
 //! This separation allows for responsive UI while handling async operations.
 use std::sync::Arc;
 
-use crossterm::event::{KeyCode, KeyEvent, MouseEvent, MouseEventKind};
 use anime_tui::SearchTerm;
+use crossterm::event::{KeyCode, KeyEvent, MouseEvent, MouseEventKind};
 use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Constraint, Layout, Margin, Rect};
@@ -62,14 +62,14 @@ use tokio::task::JoinSet;
 use tui_input::Input;
 use tui_input::backend::crossterm::EventHandler;
 
-use crate::backend::database::{Database, GetHistoryArgs, AnimeHistoryResponse, AnimeHistoryType};
+use crate::backend::anime_provider::{AnimeProviders, FeedPageProvider, LatestEpisode};
+use crate::backend::database::{AnimeHistoryResponse, AnimeHistoryType, Database, GetHistoryArgs};
 use crate::backend::error_log::{ErrorType, write_to_error_log};
-use crate::backend::anime_provider::{FeedPageProvider, LatestEpisode, AnimeProviders};
 use crate::backend::tui::Events;
 use crate::global::{ERROR_STYLE, INSTRUCTIONS_STYLE};
 use crate::utils::render_search_bar;
 use crate::view::widgets::Component;
-use crate::view::widgets::feed::{AskConfirmationDeleteAllModal, FeedTabs, HistoryWidget, AnimesRead};
+use crate::view::widgets::feed::{AnimesRead, AskConfirmationDeleteAllModal, FeedTabs, HistoryWidget};
 
 /// Represents the current state of the feed page UI.
 ///
@@ -863,8 +863,8 @@ mod tests {
 
     use self::mpsc::unbounded_channel;
     use super::*;
-    use crate::backend::database::AnimeHistory;
     use crate::backend::anime_provider::mock::MockAnimePageProvider;
+    use crate::backend::database::AnimeHistory;
     use crate::view::widgets::press_key;
 
     fn anime_history_response() -> AnimeHistoryResponse {

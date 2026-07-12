@@ -8,10 +8,10 @@ use std::process::exit;
 use std::sync::Arc;
 use std::time::Duration;
 
+use backend::anime_provider::AnimeProviders;
+use backend::anime_provider::anime_fire::{AnimeFire, AnimeFireFilterProvider, AnimeFireFilterWidget};
 use backend::cache::Cacher;
 use backend::cache::in_memory::InMemoryCache;
-use backend::anime_provider::AnimeProviders;
-use backend::anime_provider::fixture::{FixtureAnimeProvider, FixtureFilterProvider, FixtureFilterWidget};
 use backend::release_notifier::{GITHUB_URL, ReleaseNotifier};
 use backend::secrets::keyring::KeyringStorage;
 use backend::tracker::anilist::{Anilist, BASE_ANILIST_API_URL};
@@ -76,11 +76,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let anilist_client = match config.check_anilist_credentials() {
         Some(credentials) => Some(init_anilist(credentials)),
-        None => check_anilist_credentials_are_stored(anilist_storage)
-            .ok()
-            .flatten()
-            .map(init_anilist),
-    }.filter(|_| config.track_reading_history);
+        None => check_anilist_credentials_are_stored(anilist_storage).ok().flatten().map(init_anilist),
+    }
+    .filter(|_| config.track_reading_history);
 
     let mut connection = Database::get_connection()?;
     let database = Database::new(&connection);
@@ -92,19 +90,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     color_eyre::install()?;
     stdout().execute(EnableMouseCapture)?;
 
-    logger.inform("Using Fixture provider");
-    
-    run_app(
-        ratatui::init(),
-        FixtureAnimeProvider,
-        anilist_client,
-        FixtureFilterProvider::default(),
-        FixtureFilterWidget::default(),
-    )
-    .await?;
-    
+    logger.inform("Using AnimeFire provider");
+
+    run_app(ratatui::init(), AnimeFire::new(), anilist_client, AnimeFireFilterProvider::default(), AnimeFireFilterWidget).await?;
+
     ratatui::restore();
     stdout().execute(DisableMouseCapture)?;
 
-    Ok(())
+    std::process::exit(0);
 }

@@ -4,8 +4,8 @@ use std::io::Write;
 use std::panic::PanicInfo;
 use std::path::{Path, PathBuf};
 
-use chrono::offset;
 use anime_tui::exists;
+use chrono::offset;
 
 use super::AppDirectories;
 

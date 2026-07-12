@@ -1,5 +1,5 @@
+use anime_tui::SanitizedFilename;
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
-use manga_tui::SanitizedFilename;
 
 fn sanitize_filename(c: &mut Criterion) {
     let example = "some / title :";

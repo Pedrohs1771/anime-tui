@@ -59,9 +59,9 @@ impl Widget for EpisodeItem {
         Line::from(is_downloaded_icon).style(self.style).render(is_downloaded_area, buf);
 
         let information = if self.is_bookmarked {
-            "Bookmarked | ".to_string()
+            "Resume | ".to_string()
         } else {
-            format!("Vol. {} Ch. {} | ", self.episode.installment_number.unwrap_or_default(), self.episode.episode_number)
+            format!("S{} E{} | ", self.episode.installment_number.unwrap_or_else(|| "1".to_string()), self.episode.episode_number)
         };
 
         Paragraph::new(Line::from(vec![information.into(), self.episode.title.into()]))
@@ -80,7 +80,7 @@ impl Widget for EpisodeItem {
             },
             None => match self.state {
                 EpisodeItemState::Normal => {
-                    Paragraph::new(self.episode.scanlator.unwrap_or_default())
+                    Paragraph::new(format!("{} {}", self.episode.language.as_emoji(), self.episode.language.as_human_readable()))
                         .style(self.style)
                         .wrap(Wrap { trim: true })
                         .render(scanlator_area, buf);
@@ -109,16 +109,15 @@ impl Widget for EpisodeItem {
                     );
                 },
                 EpisodeItemState::ReadError => {
-                    Paragraph::new("Cannot read this episode due to an error, please try again".to_span().style(*ERROR_STYLE))
-                        .render(
-                            Rect::new(
-                                scanlator_area.x,
-                                scanlator_area.y,
-                                scanlator_area.width + readable_at_area.width,
-                                scanlator_area.height,
-                            ),
-                            buf,
-                        );
+                    Paragraph::new("Cannot play this episode, please try again".to_span().style(*ERROR_STYLE)).render(
+                        Rect::new(
+                            scanlator_area.x,
+                            scanlator_area.y,
+                            scanlator_area.width + readable_at_area.width,
+                            scanlator_area.height,
+                        ),
+                        buf,
+                    );
                 },
             },
         }

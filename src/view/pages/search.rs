@@ -2,9 +2,9 @@ use std::sync::Arc;
 use std::thread::sleep;
 use std::time::Duration;
 
+use anime_tui::SearchTerm;
 use crossterm::event::{self, KeyCode, KeyEvent, MouseButton, MouseEvent, MouseEventKind};
 use image::DynamicImage;
-use anime_tui::SearchTerm;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Direction, Layout, Margin, Rect};
 use ratatui::style::{Color, Style, Stylize};
@@ -19,11 +19,11 @@ use tui_input::Input;
 use tui_input::backend::crossterm::EventHandler;
 use tui_widget_list::ListState;
 
-use crate::backend::database::{Database, AnimePlanToReadSave};
-use crate::backend::error_log::{ErrorType, write_to_error_log};
 use crate::backend::anime_provider::{
-    EventHandler as FilterEventHandler, FiltersHandler, GetAnimesResponse, Anime, Pagination, SearchPageProvider,
+    Anime, EventHandler as FilterEventHandler, FiltersHandler, GetAnimesResponse, Pagination, SearchPageProvider,
 };
+use crate::backend::database::{AnimePlanToReadSave, Database};
+use crate::backend::error_log::{ErrorType, write_to_error_log};
 use crate::backend::tracker::{AnimeTracker, track_anime_plan_to_read};
 use crate::backend::tui::Events;
 use crate::common::ImageState;
@@ -528,10 +528,8 @@ where
             MouseEventKind::ScrollUp => {
                 self.local_action_tx.send(SearchPageActions::ScrollUp).ok();
             },
-            MouseEventKind::Down(button) => {
-                if button == MouseButton::Left {
-                    self.local_action_tx.send(SearchPageActions::SearchAnimePage).ok();
-                }
+            MouseEventKind::Down(MouseButton::Left) => {
+                self.local_action_tx.send(SearchPageActions::SearchAnimePage).ok();
             },
             _ => {},
         }
@@ -631,14 +629,16 @@ where
         let tx = self.local_event_tx.clone();
         let client = Arc::clone(&self.anime_provider);
 
-        self.tasks.spawn(async move {
-            for (cover, id) in cover_urls_and_anime_ids {
+        for (cover, id) in cover_urls_and_anime_ids {
+            let tx = tx.clone();
+            let client = Arc::clone(&client);
+            self.tasks.spawn(async move {
                 let response = client.get_image(&cover).await;
                 if let Ok(res) = response {
                     tx.send(SearchPageEvents::LoadCover(Some(res), id)).ok();
                 }
-            }
-        });
+            });
+        }
     }
 
     fn display_error_message(&self, error_message: String) {
