@@ -891,7 +891,7 @@ where
         self.download_all_chapters_state.start_download();
         self.download_all_chapters_state.set_total_chapters(total_chapters);
         self.download_all_chapters_state
-            .set_download_location(AppDirectories::MangaDownloads.get_full_path().join(&self.manga.title));
+            .set_download_location(AppDirectories::AnimeDownloads.get_full_path().join(&self.manga.title));
     }
 
     pub fn is_downloading_all_chapters(&self) -> bool {

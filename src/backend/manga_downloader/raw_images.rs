@@ -92,7 +92,7 @@ mod tests {
 
         let downloader = RawImagesDownloader::new();
 
-        let base_path = AppDirectories::MangaDownloads.get_full_path();
+        let base_path = AppDirectories::AnimeDownloads.get_full_path();
 
         downloader.save_chapter_in_file_system(&base_path, chapter)?;
 

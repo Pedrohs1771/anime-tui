@@ -95,7 +95,7 @@ mod tests {
 
         let downloader = CbzDownloader::new();
 
-        downloader.save_chapter_in_file_system(&AppDirectories::MangaDownloads.get_full_path(), chapter)?;
+        downloader.save_chapter_in_file_system(&AppDirectories::AnimeDownloads.get_full_path(), chapter)?;
 
         Ok(())
     }

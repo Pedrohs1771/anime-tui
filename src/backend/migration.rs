@@ -331,7 +331,7 @@ mod tests {
             },
         };
 
-        assert_eq!(query.to_string(), "ALTER TABLE chapters ADD is_bookmarked BOOLEAN NOT NULL DEFAULT false");
+        assert_eq!(query.to_string(), "ALTER TABLE episodes ADD is_bookmarked BOOLEAN NOT NULL DEFAULT false");
 
         let query = Query::AlterTable {
             table_name: "chapters",
@@ -341,7 +341,7 @@ mod tests {
             },
         };
 
-        assert_eq!(query.to_string(), "ALTER TABLE chapters ADD number_page_bookmarked INT NULL");
+        assert_eq!(query.to_string(), "ALTER TABLE episodes ADD number_page_bookmarked INT NULL");
     }
 
     #[test]
@@ -442,7 +442,7 @@ mod tests {
     fn it_checks_for_column_already_existing() -> Result<(), Box<dyn Error>> {
         let mut connection = Connection::open_in_memory()?;
         connection
-            .execute("CREATE TABLE mangas(id PRIMARY KEY, title VARCHAR NULL, is_read BOOLEAN NOT NULL DEFAULT false)", [])?;
+            .execute("CREATE TABLE animes(id PRIMARY KEY, title VARCHAR NULL, is_read BOOLEAN NOT NULL DEFAULT false)", [])?;
 
         let transaction = connection.transaction()?;
 
@@ -459,7 +459,7 @@ mod tests {
     #[test]
     fn it_knows_not_to_run_alter_table_query() -> Result<(), Box<dyn Error>> {
         let mut connection = Connection::open_in_memory()?;
-        connection.execute("CREATE TABLE mangas(id PRIMARY KEY, title VARCHAR NULL)", [])?;
+        connection.execute("CREATE TABLE animes(id PRIMARY KEY, title VARCHAR NULL)", [])?;
 
         let queries = [Query::AlterTable {
             table_name: "mangas",
@@ -707,7 +707,7 @@ mod tests {
         let mut conn = Connection::open_in_memory()?;
 
         conn.execute(
-            "CREATE TABLE if not exists mangas (
+            "CREATE TABLE if not exists animes (
                 id    TEXT  PRIMARY KEY,
                 title TEXT  NOT NULL,
                 created_at  DATETIME DEFAULT (datetime('now')),
@@ -720,7 +720,7 @@ mod tests {
         )?;
 
         conn.execute(
-            "CREATE TABLE if not exists chapters (
+            "CREATE TABLE if not exists episodes (
                 id    TEXT  PRIMARY KEY,
                 title TEXT  NOT NULL,
                 manga_id TEXT  NOT NULL,
@@ -734,8 +734,8 @@ mod tests {
         let manga_id = Uuid::new_v4().to_string();
         let chapter_id = Uuid::new_v4().to_string();
 
-        conn.execute("INSERT INTO mangas(id, title) VALUES(?1, ?2)", [manga_id.clone(), Name().fake()])?;
-        conn.execute("INSERT INTO chapters(id, title, manga_id) VALUES(?1, ?2, ?3)", [
+        conn.execute("INSERT INTO animes(id, title) VALUES(?1, ?2)", [manga_id.clone(), Name().fake()])?;
+        conn.execute("INSERT INTO episodes(id, title, manga_id) VALUES(?1, ?2, ?3)", [
             chapter_id,
             Name().fake(),
             manga_id.clone(),
@@ -747,7 +747,7 @@ mod tests {
 
         assert_eq!(migration_result.version, "0.4.0");
 
-        conn.execute("INSERT INTO chapters(id, title, manga_id, translated_language, is_bookmarked, number_page_bookmarked) VALUES(?1, ?2, ?3, ?4, ?5, ?6)", [
+        conn.execute("INSERT INTO episodes(id, title, manga_id, translated_language, is_bookmarked, number_page_bookmarked) VALUES(?1, ?2, ?3, ?4, ?5, ?6)", [
             Uuid::new_v4().to_string(),
             "some_title".to_string(),
             manga_id,
@@ -769,7 +769,7 @@ mod tests {
         let mut conn = Connection::open_in_memory()?;
 
         conn.execute(
-            "CREATE TABLE if not exists mangas (
+            "CREATE TABLE if not exists animes (
                 id    TEXT  PRIMARY KEY,
                 title TEXT  NOT NULL,
                 created_at  DATETIME DEFAULT (datetime('now')),
@@ -782,7 +782,7 @@ mod tests {
         )?;
 
         conn.execute(
-            "CREATE TABLE if not exists chapters (
+            "CREATE TABLE if not exists episodes (
                 id    TEXT  PRIMARY KEY,
                 title TEXT  NOT NULL,
                 manga_id TEXT  NOT NULL,
@@ -797,8 +797,8 @@ mod tests {
         let chapter_id = Uuid::new_v4().to_string();
 
         // Inserting mangas and chapters before the update to check if updating breaks
-        conn.execute("INSERT INTO mangas(id, title) VALUES(?1, ?2)", [manga_id.clone(), Name().fake()])?;
-        conn.execute("INSERT INTO chapters(id, title, manga_id) VALUES(?1, ?2, ?3)", [
+        conn.execute("INSERT INTO animes(id, title) VALUES(?1, ?2)", [manga_id.clone(), Name().fake()])?;
+        conn.execute("INSERT INTO episodes(id, title, manga_id) VALUES(?1, ?2, ?3)", [
             chapter_id,
             Name().fake(),
             manga_id.clone(),
@@ -809,7 +809,7 @@ mod tests {
         assert_eq!(migration_result.version, "0.6.0");
 
         // checking the column was added
-        conn.execute("INSERT INTO mangas(id, title, manga_provider) VALUES(?1, ?2, ?3)", params![
+        conn.execute("INSERT INTO animes(id, title, manga_provider) VALUES(?1, ?2, ?3)", params![
             Uuid::new_v4().to_string(),
             "Some title",
             MangaProviders::Mangadex.to_string()
@@ -829,7 +829,7 @@ mod tests {
         let mut conn = Connection::open_in_memory()?;
 
         conn.execute(
-            "CREATE TABLE if not exists mangas (
+            "CREATE TABLE if not exists animes (
                 id    TEXT  PRIMARY KEY,
                 title TEXT  NOT NULL,
                 created_at  DATETIME DEFAULT (datetime('now')),
@@ -842,7 +842,7 @@ mod tests {
         )?;
 
         conn.execute(
-            "CREATE TABLE if not exists chapters (
+            "CREATE TABLE if not exists episodes (
                 id    TEXT  PRIMARY KEY,
                 title TEXT  NOT NULL,
                 manga_id TEXT  NOT NULL,

@@ -87,7 +87,7 @@ pub async fn download_all_chapters<T: MangaPageProvider>(args: DownloadAllChapte
                             };
 
                             let download_result = downloader
-                                .save_chapter_in_file_system(&AppDirectories::MangaDownloads.get_full_path(), chapter_to_download);
+                                .save_chapter_in_file_system(&AppDirectories::AnimeDownloads.get_full_path(), chapter_to_download);
 
                             if let Err(e) = download_result {
                                 write_to_error_log(
@@ -198,7 +198,7 @@ pub async fn download_single_chapter<T: MangaPageProvider, S: MangaTracker>(args
                 DownloadType::Pdf => &PdfDownloader::new(),
             };
 
-            match downloader.save_chapter_in_file_system(&AppDirectories::MangaDownloads.get_full_path(), chapter_to_download) {
+            match downloader.save_chapter_in_file_system(&AppDirectories::AnimeDownloads.get_full_path(), chapter_to_download) {
                 Ok(()) => {
                     tx.send(MangaPageEvents::SaveChapterDownloadStatus(chapter_id.clone(), original_chapter_title))
                         .ok();

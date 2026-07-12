@@ -15,7 +15,7 @@
 //! - `mangas`: Core manga information (id, title, cover image, provider)
 //! - `chapters`: Chapter details with read/download/bookmark status
 //! - `history_types`: Categories for organizing manga (ReadingHistory, PlanToRead)
-//! - `manga_history_union`: Links manga to history categories
+//! - `anime_history_union`: Links manga to history categories
 //!
 //! ## Key Features
 //!
@@ -104,7 +104,7 @@ pub enum Table {
     HistoryTypes,
     #[strum(to_string = "chapters")]
     Chapters,
-    #[strum(to_string = "manga_history_union")]
+    #[strum(to_string = "anime_history_union")]
     MangaHistoryUnion,
 }
 
@@ -241,7 +241,7 @@ impl<'a> Database<'a> {
     /// - `mangas`: Core manga information
     /// - `chapters`: Chapter details and status
     /// - `history_types`: Categories (ReadingHistory, PlanToRead)
-    /// - `manga_history_union`: Links manga to categories
+    /// - `anime_history_union`: Links manga to categories
     ///
     /// This method is idempotent - safe to call multiple times.
     ///
@@ -272,7 +272,7 @@ impl<'a> Database<'a> {
         )?;
 
         self.connection.execute(
-            "CREATE TABLE if not exists mangas (
+            "CREATE TABLE if not exists animes (
                 id    TEXT  PRIMARY KEY,
                 title TEXT  NOT NULL,
                 created_at  DATETIME DEFAULT (datetime('now')),
@@ -286,7 +286,7 @@ impl<'a> Database<'a> {
         )?;
 
         self.connection.execute(
-            "CREATE TABLE if not exists chapters (
+            "CREATE TABLE if not exists episodes (
                 id    TEXT  PRIMARY KEY,
                 title TEXT  NOT NULL,
                 manga_id TEXT  NOT NULL,
@@ -301,7 +301,7 @@ impl<'a> Database<'a> {
         )?;
 
         self.connection.execute(
-            "CREATE TABLE if not exists manga_history_union (
+            "CREATE TABLE if not exists anime_history_union (
                 manga_id TEXT, 
                 type_id INTEGER, 
                 PRIMARY KEY (manga_id, type_id),
@@ -364,7 +364,7 @@ impl<'a> Database<'a> {
 
         let is_read: bool = self
             .connection
-            .query_row("SELECT is_read FROM chapters WHERE id = ?1", params![id], |row| row.get(0))?;
+            .query_row("SELECT is_read FROM episodes WHERE id = ?1", params![id], |row| row.get(0))?;
 
         Ok(is_read)
     }
@@ -375,7 +375,7 @@ impl<'a> Database<'a> {
         }
 
         self.connection
-            .execute("INSERT INTO mangas(id, title, img_url, manga_provider) VALUES(?1, ?2, ?3, ?4)", params![
+            .execute("INSERT INTO animes(id, title, img_url, manga_provider) VALUES(?1, ?2, ?3, ?4)", params![
                 manga.id,
                 manga.title,
                 manga.img_url,
@@ -391,7 +391,7 @@ impl<'a> Database<'a> {
         }
 
         self.connection
-            .execute("INSERT INTO chapters(id, title, manga_id, is_read, translated_language, number_page_bookmarked, is_downloaded, is_bookmarked) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)", params![chap.id, chap.title, chap.manga_id, chap.is_read, chap.translated_language, chap.number_page_bookmarked, chap.is_downloaded, chap.is_bookmarked])?;
+            .execute("INSERT INTO episodes(id, title, manga_id, is_read, translated_language, number_page_bookmarked, is_downloaded, is_bookmarked) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)", params![chap.id, chap.title, chap.manga_id, chap.is_read, chap.translated_language, chap.number_page_bookmarked, chap.is_downloaded, chap.is_bookmarked])?;
 
         Ok(())
     }
@@ -416,10 +416,10 @@ impl<'a> Database<'a> {
         })?;
 
         self.connection
-            .execute("UPDATE chapters SET is_bookmarked = false WHERE manga_id = ?1", [chapter_to_bookmark.manga_id])?;
+            .execute("UPDATE episodes SET is_bookmarked = false WHERE manga_id = ?1", [chapter_to_bookmark.manga_id])?;
 
         self.connection
-            .execute("UPDATE chapters SET is_bookmarked = true, number_page_bookmarked = ?1 WHERE id = ?2", params![
+            .execute("UPDATE episodes SET is_bookmarked = true, number_page_bookmarked = ?1 WHERE id = ?2", params![
                 chapter_to_bookmark.page_number,
                 chapter_to_bookmark.chapter_id
             ])?;
@@ -431,7 +431,7 @@ impl<'a> Database<'a> {
         let query = r"
         SELECT chapters.id, chapters.translated_language, chapters.number_page_bookmarked, mangas.title, mangas.id 
 
-        FROM chapters INNER JOIN mangas ON chapters.manga_id = mangas.id
+        FROM episodes INNER JOIN mangas ON chapters.manga_id = mangas.id
 
         WHERE manga_id = ?1 AND is_bookmarked = true
         ";
@@ -461,7 +461,7 @@ impl<'a> Database<'a> {
     fn manga_is_plan_to_read(&self, manga_id: &str) -> rusqlite::Result<bool> {
         let history_type = self.get_history_type(MangaHistoryType::PlanToRead)?;
         let is_already_plan_to_read: bool = self.connection.query_row(
-            "SELECT EXISTS(SELECT * FROM manga_history_union WHERE manga_id = ?1 AND type_id = ?2)",
+            "SELECT EXISTS(SELECT * FROM anime_history_union WHERE manga_id = ?1 AND type_id = ?2)",
             params![manga_id, history_type],
             |row| row.get(0),
         )?;
@@ -487,7 +487,7 @@ impl<'a> Database<'a> {
             |row| row.get(0),
         )?;
         let exists: bool = self.connection.query_row(
-            "SELECT EXISTS(SELECT * FROM manga_history_union WHERE manga_id = ?1 AND type_id = ?2)",
+            "SELECT EXISTS(SELECT * FROM anime_history_union WHERE manga_id = ?1 AND type_id = ?2)",
             rusqlite::params![id, history_type],
             |row| row.get(0),
         )?;
@@ -502,7 +502,7 @@ impl<'a> Database<'a> {
         )?;
 
         self.connection
-            .execute("INSERT INTO manga_history_union VALUES (?1, ?2)", (manga_id, reading_history))?;
+            .execute("INSERT INTO anime_history_union VALUES (?1, ?2)", (manga_id, reading_history))?;
         Ok(())
     }
 
@@ -514,7 +514,7 @@ impl<'a> Database<'a> {
         } else {
             let now = Utc::now().naive_utc();
             self.connection
-                .execute("UPDATE mangas SET last_read = ?1 WHERE id = ?2", params![now.to_string(), manga_id])?;
+                .execute("UPDATE animes SET last_read = ?1 WHERE id = ?2", params![now.to_string(), manga_id])?;
             Ok(())
         }
     }
@@ -551,7 +551,7 @@ impl<'a> Database<'a> {
 
             if self.check_exists(chapter.id, Table::Chapters)? {
                 self.connection
-                    .execute("UPDATE chapters SET is_downloaded = ?1, is_read = ?2 WHERE id = ?3", params![
+                    .execute("UPDATE episodes SET is_downloaded = ?1, is_read = ?2 WHERE id = ?3", params![
                         true, true, chapter.id
                     ])?;
             } else {
@@ -649,7 +649,7 @@ impl<'a> Database<'a> {
         self.update_or_insert_manga_in_most_recent_reading_history(data.id)?;
 
         self.connection
-            .execute("UPDATE chapters SET is_read = true WHERE id = ?1", params![data.chapter.id])?;
+            .execute("UPDATE episodes SET is_read = true WHERE id = ?1", params![data.chapter.id])?;
         Ok(())
     }
 
@@ -679,7 +679,7 @@ impl<'a> Database<'a> {
         if !self.manga_is_plan_to_read(manga.id)? {
             if self.check_exists(manga.id, Table::Mangas)? {
                 self.connection
-                    .execute("INSERT INTO manga_history_union VALUES (?1, ?2)", (manga.id, history_type))?;
+                    .execute("INSERT INTO anime_history_union VALUES (?1, ?2)", (manga.id, history_type))?;
                 return Ok(());
             }
 
@@ -691,7 +691,7 @@ impl<'a> Database<'a> {
             })?;
 
             self.connection
-                .execute("INSERT INTO manga_history_union VALUES (?1, ?2)", (manga.id, history_type))?;
+                .execute("INSERT INTO anime_history_union VALUES (?1, ?2)", (manga.id, history_type))?;
         }
         Ok(())
     }
@@ -745,8 +745,8 @@ impl<'a> Database<'a> {
         let total: u32 = self.connection.query_row(
             "
                 SELECT COUNT(*) from mangas
-                INNER JOIN manga_history_union ON mangas.id = manga_history_union.manga_id 
-                WHERE manga_history_union.type_id = ?1 AND mangas.manga_provider = ?2",
+                INNER JOIN anime_history_union ON mangas.id = anime_history_union.manga_id 
+                WHERE anime_history_union.type_id = ?1 AND mangas.manga_provider = ?2",
             params![history_type_id, provider.to_string()],
             |row| row.get(0),
         )?;
@@ -768,16 +768,16 @@ impl<'a> Database<'a> {
         let total_mangas_with_search: u32 = self.connection.query_row(
             "
                 SELECT COUNT(*) from mangas
-                INNER JOIN manga_history_union ON mangas.id = manga_history_union.manga_id 
-                WHERE manga_history_union.type_id = ?1 AND LOWER(mangas.title) LIKE '%' || ?2 || '%' AND mangas.manga_provider = ?3",
+                INNER JOIN anime_history_union ON mangas.id = anime_history_union.manga_id 
+                WHERE anime_history_union.type_id = ?1 AND LOWER(mangas.title) LIKE '%' || ?2 || '%' AND mangas.manga_provider = ?3",
             params![history_type_id, search_term, provider.to_string()],
             |row| row.get(0),
         )?;
 
         let mut get_statement_with_search_term = self.connection.prepare(
             "SELECT  mangas.id, mangas.title from mangas 
-                     INNER JOIN manga_history_union ON mangas.id = manga_history_union.manga_id 
-                     WHERE manga_history_union.type_id = ?1 AND LOWER(mangas.title) LIKE '%' || ?2 || '%' AND mangas.manga_provider = ?3
+                     INNER JOIN anime_history_union ON mangas.id = anime_history_union.manga_id 
+                     WHERE anime_history_union.type_id = ?1 AND LOWER(mangas.title) LIKE '%' || ?2 || '%' AND mangas.manga_provider = ?3
                      ORDER BY mangas.last_read DESC
                      LIMIT ?4 OFFSET ?5",
         )?;
@@ -868,8 +868,8 @@ impl<'a> Database<'a> {
 
         let mut get_statement = self.connection.prepare(
             "SELECT  mangas.id, mangas.title from mangas 
-                     INNER JOIN manga_history_union ON mangas.id = manga_history_union.manga_id 
-                     WHERE manga_history_union.type_id = ?1 AND mangas.manga_provider = ?2
+                     INNER JOIN anime_history_union ON mangas.id = anime_history_union.manga_id 
+                     WHERE anime_history_union.type_id = ?1 AND mangas.manga_provider = ?2
                      ORDER BY mangas.last_read DESC
                      LIMIT ?3 OFFSET ?4",
         )?;
@@ -915,7 +915,7 @@ impl<'a> Database<'a> {
         let hist_type_id = self.get_history_type(hist_type)?;
 
         self.connection.execute(
-            "DELETE FROM manga_history_union WHERE manga_history_union.manga_id = ?1 AND manga_history_union.type_id = ?2",
+            "DELETE FROM anime_history_union WHERE anime_history_union.manga_id = ?1 AND anime_history_union.type_id = ?2",
             params![manga_id, hist_type_id],
         )?;
 
@@ -943,12 +943,12 @@ impl<'a> Database<'a> {
         let history_type_id = self.get_history_type(hist_type)?;
 
         let get_ids_manga_to_delete_statement = r#"SELECT mangas.id from mangas 
-                     INNER JOIN manga_history_union ON mangas.id = manga_history_union.manga_id 
-                     WHERE manga_history_union.type_id = ?1 AND mangas.manga_provider = ?2
+                     INNER JOIN anime_history_union ON mangas.id = anime_history_union.manga_id 
+                     WHERE anime_history_union.type_id = ?1 AND mangas.manga_provider = ?2
             "#;
 
         let delete_statement = format!(
-            "DELETE FROM manga_history_union WHERE manga_history_union.manga_id IN ({get_ids_manga_to_delete_statement}) AND manga_history_union.type_id = ?3"
+            "DELETE FROM anime_history_union WHERE anime_history_union.manga_id IN ({get_ids_manga_to_delete_statement}) AND anime_history_union.type_id = ?3"
         );
 
         self.connection
@@ -1265,13 +1265,13 @@ mod test {
             provider: MangaProviders::Weebcentral,
         })?;
 
-        conn.execute("INSERT INTO chapters(id, title, manga_id) VALUES(?1, ?2, ?3)", params![
+        conn.execute("INSERT INTO episodes(id, title, manga_id) VALUES(?1, ?2, ?3)", params![
             chapter_id_not_read.clone(),
             "some_title",
             manga_id.clone(),
         ])?;
 
-        conn.execute("INSERT INTO chapters(id, is_read, title, manga_id) VALUES(?1, ?2, ?3, ?4)", params![
+        conn.execute("INSERT INTO episodes(id, is_read, title, manga_id) VALUES(?1, ?2, ?3, ?4)", params![
             chapter_id_is_read.clone(),
             true,
             "some_title",
@@ -1895,9 +1895,9 @@ mod test {
         let chapter_id = Uuid::new_v4().to_string();
         let manga_id = Uuid::new_v4().to_string();
 
-        connection.execute("INSERT INTO mangas(id, title) VALUES(?1,?2)", params![manga_id.clone(), "some_title"])?;
+        connection.execute("INSERT INTO animes(id, title) VALUES(?1,?2)", params![manga_id.clone(), "some_title"])?;
 
-        connection.execute("INSERT INTO chapters(id, title, manga_id) VALUES(?1,?2,?3)", params![
+        connection.execute("INSERT INTO episodes(id, title, manga_id) VALUES(?1,?2,?3)", params![
             chapter_id.clone(),
             "some_title",
             manga_id
@@ -1913,11 +1913,11 @@ mod test {
         database.bookmark(chapter_to_bookmark1).expect("failed to bookmark chapter");
 
         let was_bookmarked: bool =
-            connection.query_row("SELECT is_bookmarked FROM chapters WHERE id = ?1", params![chapter_id], |row| row.get(0))?;
+            connection.query_row("SELECT is_bookmarked FROM episodes WHERE id = ?1", params![chapter_id], |row| row.get(0))?;
 
         let page_set: Option<u32> =
             connection
-                .query_row("SELECT number_page_bookmarked FROM chapters WHERE id = ?1", params![chapter_id], |row| row.get(0))?;
+                .query_row("SELECT number_page_bookmarked FROM episodes WHERE id = ?1", params![chapter_id], |row| row.get(0))?;
 
         assert!(was_bookmarked);
         assert_eq!(page_set.expect("should not be null"), 3);
@@ -1933,7 +1933,7 @@ mod test {
 
         let page_set_to_none: Option<u32> =
             connection
-                .query_row("SELECT number_page_bookmarked FROM chapters WHERE id = ?1", params![chapter_id], |row| row.get(0))?;
+                .query_row("SELECT number_page_bookmarked FROM episodes WHERE id = ?1", params![chapter_id], |row| row.get(0))?;
 
         assert!(page_set_to_none.is_none());
         Ok(())
@@ -1952,22 +1952,22 @@ mod test {
         let manga_id = Uuid::new_v4().to_string();
         let manga_id_2 = Uuid::new_v4().to_string();
 
-        connection.execute("INSERT INTO mangas(id, title) VALUES(?1,?2)", params![manga_id.clone(), "some_title"])?;
-        connection.execute("INSERT INTO mangas(id, title) VALUES(?1,?2)", params![manga_id_2.clone(), "some_title2"])?;
+        connection.execute("INSERT INTO animes(id, title) VALUES(?1,?2)", params![manga_id.clone(), "some_title"])?;
+        connection.execute("INSERT INTO animes(id, title) VALUES(?1,?2)", params![manga_id_2.clone(), "some_title2"])?;
 
-        connection.execute("INSERT INTO chapters(id, title, manga_id) VALUES(?1,?2,?3)", params![
+        connection.execute("INSERT INTO episodes(id, title, manga_id) VALUES(?1,?2,?3)", params![
             chapter_id.clone(),
             "some_title",
             manga_id
         ])?;
 
-        connection.execute("INSERT INTO chapters(id, title, manga_id) VALUES(?1,?2,?3)", params![
+        connection.execute("INSERT INTO episodes(id, title, manga_id) VALUES(?1,?2,?3)", params![
             chapter_id_2.clone(),
             "some_title",
             manga_id
         ])?;
 
-        connection.execute("INSERT INTO chapters(id, title, manga_id) VALUES(?1,?2,?3)", params![
+        connection.execute("INSERT INTO episodes(id, title, manga_id) VALUES(?1,?2,?3)", params![
             chapter_id_should_stay_bookmarked.clone(),
             "some_title",
             manga_id_2
@@ -2003,13 +2003,13 @@ mod test {
         database.bookmark_chapter(chapter_to_bookmark2).expect("failed to bookmark chapter2");
 
         let was_bookmarked_1: bool =
-            connection.query_row("SELECT is_bookmarked FROM chapters WHERE id = ?1", params![chapter_id], |row| row.get(0))?;
+            connection.query_row("SELECT is_bookmarked FROM episodes WHERE id = ?1", params![chapter_id], |row| row.get(0))?;
 
         let was_bookmarked_2: bool =
-            connection.query_row("SELECT is_bookmarked FROM chapters WHERE id = ?1", params![chapter_id_2], |row| row.get(0))?;
+            connection.query_row("SELECT is_bookmarked FROM episodes WHERE id = ?1", params![chapter_id_2], |row| row.get(0))?;
 
         let should_stay_bookmarked: bool = connection.query_row(
-            "SELECT is_bookmarked FROM chapters WHERE id = ?1",
+            "SELECT is_bookmarked FROM episodes WHERE id = ?1",
             params![chapter_id_should_stay_bookmarked],
             |row| row.get(0),
         )?;
@@ -2100,7 +2100,7 @@ mod test {
         database.bookmark_chapter(chapter_to_bookmark).expect("failed to bookmark chapter");
 
         let was_bookmarked: bool = connection
-            .query_row("SELECT is_bookmarked FROM chapters WHERE id = ?1", params![chapter_id], |row| row.get(0))
+            .query_row("SELECT is_bookmarked FROM episodes WHERE id = ?1", params![chapter_id], |row| row.get(0))
             .expect("chapter was not created");
 
         assert!(was_bookmarked);
@@ -2118,9 +2118,9 @@ mod test {
         let chapter_id = Uuid::new_v4().to_string();
         let manga_id = Uuid::new_v4().to_string();
 
-        connection.execute("INSERT INTO mangas(id, title) VALUES(?1, ?2)", params![manga_id.clone(), "some_title"])?;
+        connection.execute("INSERT INTO animes(id, title) VALUES(?1, ?2)", params![manga_id.clone(), "some_title"])?;
 
-        connection.execute("INSERT INTO chapters(id, title, manga_id) VALUES(?1,?2,?3)", params![
+        connection.execute("INSERT INTO episodes(id, title, manga_id) VALUES(?1,?2,?3)", params![
             chapter_id.clone(),
             "some_title",
             manga_id
@@ -2135,7 +2135,7 @@ mod test {
         };
 
         connection.execute(
-            "INSERT INTO chapters(id, title, manga_id, translated_language, number_page_bookmarked, is_bookmarked) VALUES(?1,?2,?3,?4,?5,?6)",
+            "INSERT INTO episodes(id, title, manga_id, translated_language, number_page_bookmarked, is_bookmarked) VALUES(?1,?2,?3,?4,?5,?6)",
             params![expected.id, "some_title", manga_id, expected.translated_language, expected.number_page_bookmarked, true],
         )?;
 

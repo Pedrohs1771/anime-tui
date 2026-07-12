@@ -53,7 +53,7 @@ To know which chapters the user has read
 
 FOREIGN KEY (manga_id) REFERENCES mangas (id)
 
-# manga_history_union
+# anime_history_union
 
 To query mangas that are in reading history or plan to read
 

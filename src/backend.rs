@@ -24,9 +24,8 @@ pub mod tui;
 
 #[derive(Display, EnumIter)]
 pub enum AppDirectories {
-    #[strum(to_string = "mangaDownloads")]
-    MangaDownloads,
-    #[strum(to_string = "errorLogs")]
+    #[strum(to_string = "animeDownloads")]
+    AnimeDownloads,
     ErrorLogs,
     #[strum(to_string = "history")]
     History,
@@ -63,8 +62,7 @@ impl AppDirectories {
         let base_directory = self.to_string();
         match self {
             Self::History => PathBuf::from(base_directory).join(DATABASE_FILE),
-            Self::ErrorLogs => PathBuf::from(base_directory).join(ERROR_LOGS_FILE),
-            Self::MangaDownloads => PathBuf::from(base_directory),
+            Self::ErrorLogs => PathBuf::from(base_directory).join(ERROR_LOGS_FILE),            Self::AnimeDownloads => PathBuf::from(base_directory),
         }
     }
 }
