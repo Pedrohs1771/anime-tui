@@ -19,12 +19,12 @@ use tui_input::Input;
 use tui_input::backend::crossterm::EventHandler;
 use tui_widget_list::ListState;
 
-use crate::backend::database::{Database, MangaPlanToReadSave};
+use crate::backend::database::{Database, AnimePlanToReadSave};
 use crate::backend::error_log::{ErrorType, write_to_error_log};
-use crate::backend::manga_provider::{
-    EventHandler as FilterEventHandler, FiltersHandler, GetMangasResponse, Manga, Pagination, SearchPageProvider,
+use crate::backend::anime_provider::{
+    EventHandler as FilterEventHandler, FiltersHandler, GetAnimesResponse, Anime, Pagination, SearchPageProvider,
 };
-use crate::backend::tracker::{MangaTracker, track_manga_plan_to_read};
+use crate::backend::tracker::{AnimeTracker, track_anime_plan_to_read};
 use crate::backend::tui::Events;
 use crate::common::ImageState;
 use crate::global::{ERROR_STYLE, INSTRUCTIONS_STYLE};
@@ -35,10 +35,10 @@ use crate::view::widgets::{Component, StatefulWidgetFrame};
 /// The state in which `search` page is currently in
 #[derive(Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 enum PageState {
-    SearchingMangas,
-    DisplayingMangasFound,
+    SearchingAnimes,
+    DisplayingAnimesFound,
     NotFound,
-    ErrorOcurredSearchingMangas,
+    ErrorOcurredSearchingAnimes,
     #[default]
     Normal,
 }
@@ -46,13 +46,13 @@ enum PageState {
 /// These are events that do not require user input, like mouse or key events
 #[derive(Debug, PartialEq)]
 pub enum SearchPageEvents {
-    /// Indicate to search manga covers, if the terminal supports it
+    /// Indicate to search anime covers, if the terminal supports it
     SearchCovers,
     LoadCover(Option<DynamicImage>, String),
-    LoadMangasFound(Option<GetMangasResponse>),
-    FailedGoToMangaPage(String),
+    LoadAnimesFound(Option<GetAnimesResponse>),
+    FailedGoToAnimePage(String),
     /// This is a `Box` because of `[clippy::large_enum_variant](clippy::large_enum_variant)`
-    GoToMangaPage(Box<Manga>),
+    GoToAnimePage(Box<Anime>),
 }
 
 /// These are actions that the user actively via key events or mouse events
@@ -66,7 +66,7 @@ pub enum SearchPageActions {
     ToggleFilters,
     NextPage,
     PreviousPage,
-    SearchMangaPage,
+    SearchAnimePage,
     PlanToRead,
 }
 
@@ -80,7 +80,7 @@ pub enum InputMode {
 pub struct SearchPage<T, S>
 where
     T: SearchPageProvider,
-    S: MangaTracker,
+    S: AnimeTracker,
 {
     /// This tx "talks" to the app
     global_event_tx: Option<UnboundedSender<Events>>,
@@ -92,30 +92,30 @@ where
     search_bar: Input,
     state: PageState,
     loader_state: ThrobberState,
-    mangas_found_list: MangasFoundList,
+    animes_found_list: AnimesFoundList,
     filter_state: T::FiltersHandler,
     filter_widget: T::Widget,
-    manga_added_to_plan_to_read: Option<String>,
+    anime_added_to_plan_to_read: Option<String>,
     picker: Option<Picker>,
-    manga_cover_state: ImageState,
+    anime_cover_state: ImageState,
     tasks: JoinSet<()>,
-    manga_provider: Arc<T>,
-    manga_tracker: Option<S>,
+    anime_provider: Arc<T>,
+    anime_tracker: Option<S>,
 }
 
 /// This contains the data the application gets when doing a search
 #[derive(Debug)]
-struct MangasFoundList {
-    widget: ListMangasFoundWidget,
+struct AnimesFoundList {
+    widget: ListAnimesFoundWidget,
     state: tui_widget_list::ListState,
     pagination: Pagination,
     next_page: bool,
 }
 
-impl MangasFoundList {
+impl AnimesFoundList {
     fn new(pagination: Pagination) -> Self {
         Self {
-            widget: ListMangasFoundWidget::default(),
+            widget: ListAnimesFoundWidget::default(),
             state: tui_widget_list::ListState::default(),
             pagination,
             next_page: false,
@@ -126,7 +126,7 @@ impl MangasFoundList {
 impl<T, S> Component for SearchPage<T, S>
 where
     T: SearchPageProvider,
-    S: MangaTracker,
+    S: AnimeTracker,
 {
     type Actions = SearchPageActions;
 
@@ -135,11 +135,11 @@ where
             .direction(Direction::Vertical)
             .constraints([Constraint::Max(4), Constraint::Fill(1)]);
 
-        let [input_area, manga_area] = search_page_layout.areas(area);
+        let [input_area, anime_area] = search_page_layout.areas(area);
 
         self.render_input_area(input_area, frame);
 
-        self.render_manga_found_area(manga_area, frame);
+        self.render_anime_found_area(anime_area, frame);
     }
 
     fn update(&mut self, action: SearchPageActions) {
@@ -149,13 +149,13 @@ where
             SearchPageActions::StopTyping => self.input_mode = InputMode::Idle,
             SearchPageActions::Search => {
                 self.reset_search();
-                self.search_mangas();
+                self.search_animes();
             },
             SearchPageActions::ScrollUp => self.scroll_up(),
             SearchPageActions::ScrollDown => self.scroll_down(),
             SearchPageActions::NextPage => self.search_next_page(),
             SearchPageActions::PreviousPage => self.search_previous_page(),
-            SearchPageActions::SearchMangaPage => self.search_manga_page(),
+            SearchPageActions::SearchAnimePage => self.search_anime_page(),
             SearchPageActions::PlanToRead => self.plan_to_read(),
         }
     }
@@ -177,13 +177,13 @@ where
 
     fn clean_up(&mut self) {
         self.abort_tasks();
-        self.manga_cover_state = ImageState::default();
+        self.anime_cover_state = ImageState::default();
         self.state = PageState::default();
-        self.manga_added_to_plan_to_read = None;
+        self.anime_added_to_plan_to_read = None;
         self.input_mode = InputMode::Idle;
-        self.mangas_found_list.state = ListState::default();
-        if !self.mangas_found_list.widget.mangas.is_empty() {
-            self.mangas_found_list.widget.mangas = vec![];
+        self.animes_found_list.state = ListState::default();
+        if !self.animes_found_list.widget.animes.is_empty() {
+            self.animes_found_list.widget.animes = vec![];
         }
     }
 }
@@ -191,12 +191,12 @@ where
 impl<T, S> SearchPage<T, S>
 where
     T: SearchPageProvider,
-    S: MangaTracker,
+    S: AnimeTracker,
 {
     pub fn new(
         picker: Option<Picker>,
         api_client: Arc<T>,
-        manga_tracker: Option<S>,
+        anime_tracker: Option<S>,
         filter_state: T::FiltersHandler,
         filter_widget: T::Widget,
         pagination: Pagination,
@@ -213,16 +213,16 @@ where
             input_mode: InputMode::default(),
             search_bar: Input::default(),
             state: PageState::default(),
-            mangas_found_list: MangasFoundList::new(pagination),
+            animes_found_list: AnimesFoundList::new(pagination),
             tasks: JoinSet::new(),
             filter_state,
             filter_widget,
             loader_state: ThrobberState::default(),
-            manga_added_to_plan_to_read: None,
+            anime_added_to_plan_to_read: None,
             picker,
-            manga_cover_state: ImageState::default(),
-            manga_provider: api_client,
-            manga_tracker,
+            anime_cover_state: ImageState::default(),
+            anime_provider: api_client,
+            anime_tracker,
         }
     }
 
@@ -238,7 +238,7 @@ where
             InputMode::Idle => Line::from(vec![
                 "Press ".into(),
                 "<s>".to_span().style(*INSTRUCTIONS_STYLE),
-                " to search mangas ".into(),
+                " to search animes ".into(),
                 "<f>".to_span().style(*INSTRUCTIONS_STYLE),
                 " to open advanced filters".into(),
             ]),
@@ -253,7 +253,7 @@ where
 
         render_search_bar(self.input_mode == InputMode::Typing, input_help, &self.search_bar, frame, input_area);
 
-        if let Some(name) = self.manga_added_to_plan_to_read.as_ref() {
+        if let Some(name) = self.anime_added_to_plan_to_read.as_ref() {
             Paragraph::new(format!("Added: {name} to plan to read 📖").to_span().underlined())
                 .wrap(Wrap { trim: true })
                 .render(
@@ -266,18 +266,18 @@ where
         }
     }
 
-    fn render_manga_found_area(&mut self, area: Rect, frame: &mut Frame<'_>) {
+    fn render_anime_found_area(&mut self, area: Rect, frame: &mut Frame<'_>) {
         let buf = frame.buffer_mut();
-        let [manga_list_area, preview_area] =
+        let [anime_list_area, preview_area] =
             Layout::horizontal([Constraint::Percentage(40), Constraint::Percentage(60)]).areas(area);
 
         match self.state {
             PageState::Normal => {
                 Block::bordered().render(area, buf);
             },
-            PageState::SearchingMangas => {
+            PageState::SearchingAnimes => {
                 let loader = Throbber::default()
-                    .label("Searching mangas")
+                    .label("Searching animes")
                     .style(Style::default().fg(Color::Yellow))
                     .throbber_set(throbber_widgets_tui::BRAILLE_SIX)
                     .use_type(throbber_widgets_tui::WhichUse::Spin);
@@ -285,15 +285,15 @@ where
                 StatefulWidget::render(loader, area, buf, &mut self.loader_state);
             },
             PageState::NotFound => {
-                Block::bordered().title("No mangas were found").render(area, buf);
+                Block::bordered().title("No animes were found").render(area, buf);
             },
-            PageState::ErrorOcurredSearchingMangas => {
+            PageState::ErrorOcurredSearchingAnimes => {
                 Block::bordered()
-                    .title("An error ocurred when searching mangas, please try again".to_span().style(*ERROR_STYLE))
+                    .title("An error ocurred when searching animes, please try again".to_span().style(*ERROR_STYLE))
                     .render(area, buf);
             },
-            PageState::DisplayingMangasFound => {
-                let total_pages = self.mangas_found_list.pagination.get_total_pages();
+            PageState::DisplayingAnimesFound => {
+                let total_pages = self.animes_found_list.pagination.get_total_pages();
 
                 let list_instructions = Line::from(vec![
                     "Go down ".into(),
@@ -309,7 +309,7 @@ where
                 let pagination_instructions = Line::from(vec![
                     format!(
                         "Page : {} of {}, total : {} ",
-                        self.mangas_found_list.pagination.current_page, total_pages, self.mangas_found_list.pagination.total_items
+                        self.animes_found_list.pagination.current_page, total_pages, self.animes_found_list.pagination.total_items
                     )
                     .into(),
                     "Next ".into(),
@@ -321,37 +321,37 @@ where
                 Block::bordered()
                     .title_top(list_instructions)
                     .title_bottom(pagination_instructions)
-                    .render(manga_list_area, buf);
+                    .render(anime_list_area, buf);
 
-                let inner_list_area = manga_list_area.inner(Margin {
+                let inner_list_area = anime_list_area.inner(Margin {
                     horizontal: 1,
                     vertical: 1,
                 });
 
                 if !self.filter_state.is_open() {
                     StatefulWidgetRef::render_ref(
-                        &self.mangas_found_list.widget,
+                        &self.animes_found_list.widget,
                         inner_list_area,
                         buf,
-                        &mut self.mangas_found_list.state,
+                        &mut self.animes_found_list.state,
                     );
 
                     let loader_state = self.loader_state.clone();
-                    if let Some(index) = self.mangas_found_list.state.selected {
-                        let manga_selected = &self.mangas_found_list.widget.mangas[index];
+                    if let Some(index) = self.animes_found_list.state.selected {
+                        let anime_selected = &self.animes_found_list.widget.animes[index];
                         StatefulWidget::render(
-                            MangaPreview::new(
-                                &manga_selected.manga.id,
-                                &manga_selected.manga.title,
-                                manga_selected.manga.description.as_ref().unwrap_or(&"No description".to_string()),
-                                &manga_selected.manga.genres,
-                                manga_selected.manga.status,
+                            AnimePreview::new(
+                                &anime_selected.anime.id,
+                                &anime_selected.anime.title,
+                                anime_selected.anime.description.as_ref().unwrap_or(&"No description".to_string()),
+                                &anime_selected.anime.genres,
+                                anime_selected.anime.status,
                                 self.picker.is_some(),
                                 loader_state,
                             ),
                             preview_area,
                             buf,
-                            &mut self.manga_cover_state,
+                            &mut self.anime_cover_state,
                         )
                     }
                 }
@@ -385,11 +385,11 @@ where
     }
 
     fn scroll_down(&mut self) {
-        self.mangas_found_list.state.next();
+        self.animes_found_list.state.next();
     }
 
     fn scroll_up(&mut self) {
-        self.mangas_found_list.state.previous();
+        self.animes_found_list.state.previous();
     }
 
     fn open_advanced_filters(&mut self) {
@@ -398,32 +398,32 @@ where
 
     #[inline]
     fn reset_search(&mut self) {
-        self.mangas_found_list.pagination.reset();
-        self.mangas_found_list.next_page = false;
+        self.animes_found_list.pagination.reset();
+        self.animes_found_list.next_page = false;
     }
 
-    fn get_current_manga_selected_mut(&mut self) -> Option<&mut MangaItem> {
-        if let Some(index) = self.mangas_found_list.state.selected {
-            return self.mangas_found_list.widget.mangas.get_mut(index);
+    fn get_current_anime_selected_mut(&mut self) -> Option<&mut AnimeItem> {
+        if let Some(index) = self.animes_found_list.state.selected {
+            return self.animes_found_list.widget.animes.get_mut(index);
         }
         None
     }
 
-    fn get_current_manga_selected(&self) -> Option<&MangaItem> {
-        if let Some(index) = self.mangas_found_list.state.selected {
-            return self.mangas_found_list.widget.mangas.get(index);
+    fn get_current_anime_selected(&self) -> Option<&AnimeItem> {
+        if let Some(index) = self.animes_found_list.state.selected {
+            return self.animes_found_list.widget.animes.get(index);
         }
         None
     }
 
     fn plan_to_read(&mut self) {
-        if let Some(item) = self.get_current_manga_selected() {
-            let manga_selected = item.clone();
-            track_manga_plan_to_read(self.manga_tracker.clone(), manga_selected.manga.title.clone(), move |error| {
+        if let Some(item) = self.get_current_anime_selected() {
+            let anime_selected = item.clone();
+            track_anime_plan_to_read(self.anime_tracker.clone(), anime_selected.anime.title.clone(), move |error| {
                 write_to_error_log(
                     format!(
-                        "Could not add manga {} as plan to read, more details about the error : \n {}",
-                        manga_selected.manga.title.clone(),
+                        "Could not add anime {} as plan to read, more details about the error : \n {}",
+                        anime_selected.anime.title.clone(),
                         error
                     )
                     .into(),
@@ -432,36 +432,36 @@ where
 
             let conn = Database::get_connection().unwrap();
             let database = Database::new(&conn);
-            let plan_to_read_operation = database.save_plan_to_read(MangaPlanToReadSave {
-                id: &item.manga.id,
-                title: &item.manga.title,
-                img_url: Some(&item.manga.cover_img_url),
-                provider: self.manga_provider.name(),
+            let plan_to_read_operation = database.save_plan_to_read(AnimePlanToReadSave {
+                id: &item.anime.id,
+                title: &item.anime.title,
+                img_url: Some(&item.anime.cover_img_url),
+                provider: self.anime_provider.name(),
             });
 
             match plan_to_read_operation {
                 Ok(()) => {
-                    self.manga_added_to_plan_to_read = Some(item.manga.title.clone());
+                    self.anime_added_to_plan_to_read = Some(item.anime.title.clone());
                 },
                 Err(e) => write_to_error_log(ErrorType::Error(Box::new(e))),
             }
         }
     }
 
-    fn search_manga_page(&mut self) {
-        let manga_selected = self.get_current_manga_selected();
-        if let Some(manga) = manga_selected {
-            let client = Arc::clone(&self.manga_provider);
-            let id = manga.manga.id.clone();
+    fn search_anime_page(&mut self) {
+        let anime_selected = self.get_current_anime_selected();
+        if let Some(anime) = anime_selected {
+            let client = Arc::clone(&self.anime_provider);
+            let id = anime.anime.id.clone();
             let tx = self.local_event_tx.clone();
             self.tasks.spawn(async move {
-                let response = client.get_manga_by_id(&id).await;
+                let response = client.get_anime_by_id(&id).await;
                 match response {
                     Ok(res) => {
-                        tx.send(SearchPageEvents::GoToMangaPage(Box::new(res))).ok();
+                        tx.send(SearchPageEvents::GoToAnimePage(Box::new(res))).ok();
                     },
                     Err(e) => {
-                        tx.send(SearchPageEvents::FailedGoToMangaPage(e.to_string())).ok();
+                        tx.send(SearchPageEvents::FailedGoToAnimePage(e.to_string())).ok();
                         write_to_error_log(e.into());
                     },
                 }
@@ -499,14 +499,14 @@ where
                     self.local_action_tx.send(SearchPageActions::ToggleFilters).ok();
                 },
                 KeyCode::Char('r') | KeyCode::Enter => {
-                    self.local_action_tx.send(SearchPageActions::SearchMangaPage).ok();
+                    self.local_action_tx.send(SearchPageActions::SearchAnimePage).ok();
                 },
 
                 _ => {},
             },
             InputMode::Typing => match key_event.code {
                 KeyCode::Enter => {
-                    if self.state != PageState::SearchingMangas {
+                    if self.state != PageState::SearchingAnimes {
                         self.local_action_tx.send(SearchPageActions::Search).ok();
                     }
                 },
@@ -530,7 +530,7 @@ where
             },
             MouseEventKind::Down(button) => {
                 if button == MouseButton::Left {
-                    self.local_action_tx.send(SearchPageActions::SearchMangaPage).ok();
+                    self.local_action_tx.send(SearchPageActions::SearchAnimePage).ok();
                 }
             },
             _ => {},
@@ -541,98 +541,98 @@ where
         self.filter_state.is_typing()
     }
 
-    fn search_mangas(&mut self) {
+    fn search_animes(&mut self) {
         self.clean_up();
 
-        self.state = PageState::SearchingMangas;
+        self.state = PageState::SearchingAnimes;
 
-        let page = self.mangas_found_list.pagination.clone();
+        let page = self.animes_found_list.pagination.clone();
         let tx = self.local_event_tx.clone();
         let search_term = SearchTerm::trimmed_lowercased(self.search_bar.value());
         let filters = self.filter_state.get_state().clone();
-        let client = Arc::clone(&self.manga_provider);
+        let client = Arc::clone(&self.anime_provider);
 
         self.tasks.spawn(async move {
-            let response = client.search_mangas(search_term, filters, page).await;
+            let response = client.search_animes(search_term, filters, page).await;
             match response {
                 Ok(res) => {
-                    tx.send(SearchPageEvents::LoadMangasFound(Some(res))).ok();
+                    tx.send(SearchPageEvents::LoadAnimesFound(Some(res))).ok();
                 },
                 Err(e) => {
                     write_to_error_log(e.into());
-                    tx.send(SearchPageEvents::LoadMangasFound(None)).ok();
+                    tx.send(SearchPageEvents::LoadAnimesFound(None)).ok();
                 },
             }
         });
     }
 
     fn search_next_page(&mut self) {
-        if self.state == PageState::DisplayingMangasFound
-            && self.state != PageState::SearchingMangas
-            && self.mangas_found_list.pagination.can_go_next_page()
-            && self.mangas_found_list.next_page
+        if self.state == PageState::DisplayingAnimesFound
+            && self.state != PageState::SearchingAnimes
+            && self.animes_found_list.pagination.can_go_next_page()
+            && self.animes_found_list.next_page
         {
-            self.mangas_found_list.pagination.go_next_page();
-            self.search_mangas();
+            self.animes_found_list.pagination.go_next_page();
+            self.search_animes();
         }
     }
 
     fn search_previous_page(&mut self) {
-        if self.state == PageState::DisplayingMangasFound
-            && self.state != PageState::SearchingMangas
-            && self.mangas_found_list.pagination.can_go_previous_page()
+        if self.state == PageState::DisplayingAnimesFound
+            && self.state != PageState::SearchingAnimes
+            && self.animes_found_list.pagination.can_go_previous_page()
         {
-            self.mangas_found_list.pagination.go_previous_page();
-            self.search_mangas();
+            self.animes_found_list.pagination.go_previous_page();
+            self.search_animes();
         }
     }
 
-    fn go_to_manga_page(&self, manga: Manga) {
-        self.global_event_tx.as_ref().unwrap().send(Events::GoToMangaPage(manga)).ok();
+    fn go_to_anime_page(&self, anime: Anime) {
+        self.global_event_tx.as_ref().unwrap().send(Events::GoToAnimePage(anime)).ok();
     }
 
-    fn load_mangas_found(&mut self, response: Option<GetMangasResponse>) {
+    fn load_animes_found(&mut self, response: Option<GetAnimesResponse>) {
         match response {
             Some(response) => {
-                if response.mangas.is_empty() {
+                if response.animes.is_empty() {
                     self.state = PageState::NotFound;
-                    self.mangas_found_list.pagination.total_items = 0;
+                    self.animes_found_list.pagination.total_items = 0;
                     return;
                 }
-                self.mangas_found_list.pagination.total_items = response.total_mangas;
-                self.mangas_found_list.state.select(Some(0));
-                self.mangas_found_list.widget = ListMangasFoundWidget::from_response(response.mangas);
-                self.mangas_found_list.next_page = response.next_page;
-                self.state = PageState::DisplayingMangasFound;
-                self.init_search_manga_covers();
+                self.animes_found_list.pagination.total_items = response.total_animes;
+                self.animes_found_list.state.select(Some(0));
+                self.animes_found_list.widget = ListAnimesFoundWidget::from_response(response.animes);
+                self.animes_found_list.next_page = response.next_page;
+                self.state = PageState::DisplayingAnimesFound;
+                self.init_search_anime_covers();
             },
             None => {
-                self.state = PageState::ErrorOcurredSearchingMangas;
-                self.mangas_found_list.pagination.total_items = 0;
+                self.state = PageState::ErrorOcurredSearchingAnimes;
+                self.animes_found_list.pagination.total_items = 0;
             },
         }
     }
 
-    fn init_search_manga_covers(&self) {
+    fn init_search_anime_covers(&self) {
         if self.picker.is_some() {
             self.local_event_tx.send(SearchPageEvents::SearchCovers).ok();
         }
     }
 
     fn search_covers(&mut self) {
-        let cover_urls_and_manga_ids: Vec<(String, String)> = self
-            .mangas_found_list
+        let cover_urls_and_anime_ids: Vec<(String, String)> = self
+            .animes_found_list
             .widget
-            .mangas
+            .animes
             .iter()
-            .map(|item| (item.manga.cover_img_url.clone(), item.manga.id.clone()))
+            .map(|item| (item.anime.cover_img_url.clone(), item.anime.id.clone()))
             .collect();
 
         let tx = self.local_event_tx.clone();
-        let client = Arc::clone(&self.manga_provider);
+        let client = Arc::clone(&self.anime_provider);
 
         self.tasks.spawn(async move {
-            for (cover, id) in cover_urls_and_manga_ids {
+            for (cover, id) in cover_urls_and_anime_ids {
                 let response = client.get_image(&cover).await;
                 if let Ok(res) = response {
                     tx.send(SearchPageEvents::LoadCover(Some(res), id)).ok();
@@ -645,12 +645,12 @@ where
         self.global_event_tx.as_ref().unwrap().send(Events::Error(error_message)).ok();
     }
 
-    fn load_cover(&mut self, maybe_cover: Option<DynamicImage>, manga_id: String) {
+    fn load_cover(&mut self, maybe_cover: Option<DynamicImage>, anime_id: String) {
         if let Some(cover) = maybe_cover
             && let Some(picker) = self.picker.as_mut()
-            && let Ok(protocol) = picker.new_protocol(cover, self.manga_cover_state.get_img_area(), Resize::Fit(None))
+            && let Ok(protocol) = picker.new_protocol(cover, self.anime_cover_state.get_img_area(), Resize::Fit(None))
         {
-            self.manga_cover_state.insert_manga(protocol, manga_id);
+            self.anime_cover_state.insert_anime(protocol, anime_id);
         }
     }
 
@@ -658,7 +658,7 @@ where
         self.loader_state.calc_next();
         if let Ok(event) = self.local_event_rx.try_recv() {
             match event {
-                SearchPageEvents::LoadMangasFound(response) => self.load_mangas_found(response),
+                SearchPageEvents::LoadAnimesFound(response) => self.load_animes_found(response),
                 SearchPageEvents::SearchCovers => {
                     if self.picker.is_some() {
                         // wait a bit so that `img_area` is set to the area for covers
@@ -666,9 +666,9 @@ where
                         self.search_covers();
                     }
                 },
-                SearchPageEvents::LoadCover(maybe_image, manga_id) => self.load_cover(maybe_image, manga_id),
-                SearchPageEvents::FailedGoToMangaPage(error_message) => self.display_error_message(error_message),
-                SearchPageEvents::GoToMangaPage(manga) => self.go_to_manga_page(*manga),
+                SearchPageEvents::LoadCover(maybe_image, anime_id) => self.load_cover(maybe_image, anime_id),
+                SearchPageEvents::FailedGoToAnimePage(error_message) => self.display_error_message(error_message),
+                SearchPageEvents::GoToAnimePage(anime) => self.go_to_anime_page(*anime),
             }
         }
     }
@@ -679,32 +679,32 @@ mod test {
     //use ratatui::buffer::Buffer;
     //
     //use super::*;
-    //use crate::backend::manga_provider::mock::{MockFilterState, MockFiltersHandler, MockMangaPageProvider, MockWidgetFilter};
-    //use crate::backend::manga_provider::SearchManga;
+    //use crate::backend::anime_provider::mock::{MockFilterState, MockFiltersHandler, MockAnimePageProvider, MockWidgetFilter};
+    //use crate::backend::anime_provider::SearchAnime;
     //use crate::global::test_utils::TrackerTest;
     //use crate::view::widgets::press_key;
     //
     //#[tokio::test]
     //async fn search_page_events() {
-    //    let mut search_page: SearchPage<MockMangaPageProvider, TrackerTest> = SearchPage::new(
+    //    let mut search_page: SearchPage<MockAnimePageProvider, TrackerTest> = SearchPage::new(
     //        Some(Picker::new((8, 9))),
-    //        MockMangaPageProvider::new().into(),
+    //        MockAnimePageProvider::new().into(),
     //        None,
     //        MockFiltersHandler::new(MockFilterState {}),
     //        MockWidgetFilter {},
     //    );
     //
-    //    let mock_search_result = GetMangasResponse {
-    //        mangas: vec![SearchManga {
-    //            id: "manga_id_2".to_string(),
+    //    let mock_search_result = GetAnimesResponse {
+    //        animes: vec![SearchAnime {
+    //            id: "anime_id_2".to_string(),
     //            ..Default::default()
     //        }],
-    //        total_mangas: 3,
+    //        total_animes: 3,
     //    };
     //    // assuming a search was made
     //    search_page
     //        .local_event_tx
-    //        .send(SearchPageEvents::LoadMangasFound(Some(mock_search_result)))
+    //        .send(SearchPageEvents::LoadAnimesFound(Some(mock_search_result)))
     //        .ok();
     //
     //    search_page.tick();
@@ -713,22 +713,22 @@ mod test {
     //    search_page.tick();
     //
     //    tokio::time::sleep(Duration::from_millis(100)).await;
-    //    // load first manga cover
+    //    // load first anime cover
     //    search_page.tick();
     //
-    //    // load second manga cover
+    //    // load second anime cover
     //    tokio::time::sleep(Duration::from_millis(100)).await;
     //    search_page.tick();
     //
-    //    assert!(!search_page.manga_cover_state.is_empty());
-    //    assert!(search_page.manga_cover_state.get_image_state("manga_id_2").is_some())
+    //    assert!(!search_page.anime_cover_state.is_empty());
+    //    assert!(search_page.anime_cover_state.get_image_state("anime_id_2").is_some())
     //}
     //
     //#[tokio::test]
     //async fn search_page_key_events() {
-    //    let mut search_page: SearchPage<MockMangaPageProvider, TrackerTest> = SearchPage::new(
+    //    let mut search_page: SearchPage<MockAnimePageProvider, TrackerTest> = SearchPage::new(
     //        Some(Picker::new((8, 9))),
-    //        MockMangaPageProvider::new().into(),
+    //        MockAnimePageProvider::new().into(),
     //        None,
     //        MockFiltersHandler::new(MockFilterState {}),
     //        MockWidgetFilter {},
@@ -761,21 +761,21 @@ mod test {
     //
     //    assert!(search_page.input_mode == InputMode::Idle);
     //
-    //    // Assuming a search was made and some mangas were found
-    //    search_page.state = PageState::DisplayingMangasFound;
-    //    search_page.mangas_found_list.widget.mangas = vec![MangaItem::default(), MangaItem::default()];
-    //    search_page.mangas_found_list.pagination.total_items = 20;
-    //    search_page.mangas_found_list.pagination.current_page = 1;
+    //    // Assuming a search was made and some animes were found
+    //    search_page.state = PageState::DisplayingAnimesFound;
+    //    search_page.animes_found_list.widget.animes = vec![AnimeItem::default(), AnimeItem::default()];
+    //    search_page.animes_found_list.pagination.total_items = 20;
+    //    search_page.animes_found_list.pagination.current_page = 1;
     //
     //    let area = Rect::new(0, 0, 50, 50);
     //    let mut buf = Buffer::empty(area);
     //
-    //    // Render the list of mangas found
+    //    // Render the list of animes found
     //    StatefulWidgetRef::render_ref(
-    //        &search_page.mangas_found_list.widget,
+    //        &search_page.animes_found_list.widget,
     //        area,
     //        &mut buf,
-    //        &mut search_page.mangas_found_list.state,
+    //        &mut search_page.animes_found_list.state,
     //    );
     //
     //    // scroll down the list
@@ -785,7 +785,7 @@ mod test {
     //        search_page.update(action)
     //    }
     //
-    //    assert!(search_page.mangas_found_list.state.selected.is_some());
+    //    assert!(search_page.animes_found_list.state.selected.is_some());
     //
     //    // open filters
     //    press_key(&mut search_page, KeyCode::Char('f'));
@@ -798,7 +798,7 @@ mod test {
     //
     //    search_page.filter_state.toggle();
     //
-    //    // // Add a manga to plan to read
+    //    // // Add a anime to plan to read
     //    // To test the actual funcionality it's necessary the database, so let's assert the right
     //    // event is called in the meantime
     //    // press_key(&mut search_page, KeyCode::Char('p'));
@@ -807,9 +807,9 @@ mod test {
     //    //     search_page.update(action)
     //    // }
     //    //
-    //    // assert!(search_page.manga_added_to_plan_to_read.is_some());
+    //    // assert!(search_page.anime_added_to_plan_to_read.is_some());
     //
-    //    // Add a manga to plan to read
+    //    // Add a anime to plan to read
     //
     //    press_key(&mut search_page, KeyCode::Char('p'));
     //
@@ -826,9 +826,9 @@ mod test {
     //        search_page.update(action)
     //    }
     //
-    //    assert_eq!(2, search_page.mangas_found_list.pagination.current_page);
+    //    assert_eq!(2, search_page.animes_found_list.pagination.current_page);
     //
-    //    search_page.state = PageState::DisplayingMangasFound;
+    //    search_page.state = PageState::DisplayingAnimesFound;
     //
     //    // Go previous page
     //    press_key(&mut search_page, KeyCode::Char('b'));
@@ -836,31 +836,31 @@ mod test {
     //    if let Some(action) = search_page.local_action_rx.recv().await {
     //        search_page.update(action)
     //    }
-    //    assert_eq!(1, search_page.mangas_found_list.pagination.current_page);
+    //    assert_eq!(1, search_page.animes_found_list.pagination.current_page);
     //
-    //    // Go to manga page
+    //    // Go to anime page
     //    press_key(&mut search_page, KeyCode::Char('r'));
     //
     //    if let Some(action) = search_page.local_action_rx.recv().await {
-    //        assert_eq!(SearchPageActions::SearchMangaPage, action);
+    //        assert_eq!(SearchPageActions::SearchAnimePage, action);
     //    } else {
-    //        panic!("The action `go to manga page` is not working");
+    //        panic!("The action `go to anime page` is not working");
     //    }
     //}
     //
     //#[test]
-    //fn search_manga_cover_if_picker_is_some_after_mangas_were_found() {
-    //    let mut search_page: SearchPage<MockMangaPageProvider, TrackerTest> = SearchPage::new(
+    //fn search_anime_cover_if_picker_is_some_after_animes_were_found() {
+    //    let mut search_page: SearchPage<MockAnimePageProvider, TrackerTest> = SearchPage::new(
     //        Some(Picker::new((8, 9))),
-    //        MockMangaPageProvider::new().into(),
+    //        MockAnimePageProvider::new().into(),
     //        None,
     //        MockFiltersHandler::new(MockFilterState {}),
     //        MockWidgetFilter {},
     //    );
     //
-    //    search_page.load_mangas_found(Some(GetMangasResponse {
-    //        mangas: vec![SearchManga::default()],
-    //        total_mangas: 3,
+    //    search_page.load_animes_found(Some(GetAnimesResponse {
+    //        animes: vec![SearchAnime::default()],
+    //        total_animes: 3,
     //    }));
     //
     //    let event = search_page.local_event_rx.blocking_recv().expect("no event was sent");
@@ -869,18 +869,18 @@ mod test {
     //}
     //
     //#[test]
-    //fn doesnt_search_cover_if_picker_is_none_after_mangas_were_found() {
-    //    let mut search_page: SearchPage<MockMangaPageProvider, TrackerTest> = SearchPage::new(
+    //fn doesnt_search_cover_if_picker_is_none_after_animes_were_found() {
+    //    let mut search_page: SearchPage<MockAnimePageProvider, TrackerTest> = SearchPage::new(
     //        None,
-    //        MockMangaPageProvider::new().into(),
+    //        MockAnimePageProvider::new().into(),
     //        None,
     //        MockFiltersHandler::new(MockFilterState {}),
     //        MockWidgetFilter {},
     //    );
     //
-    //    search_page.load_mangas_found(Some(GetMangasResponse {
-    //        mangas: vec![SearchManga::default()],
-    //        total_mangas: 3,
+    //    search_page.load_animes_found(Some(GetAnimesResponse {
+    //        animes: vec![SearchAnime::default()],
+    //        total_animes: 3,
     //    }));
     //
     //    assert!(search_page.local_event_rx.is_empty());

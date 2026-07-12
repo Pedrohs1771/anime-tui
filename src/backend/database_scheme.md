@@ -1,4 +1,4 @@
-# Manga-tui sqlite database
+# Anime-tui sqlite database
 
 # app_version
 
@@ -17,9 +17,9 @@ The types of history, which are : `ReadingHistory` and `PlanToRead`
 - name 
     - type: TEXT NOT NULL UNIQUE 
 
-# mangas
+# animes
 
-To store which mangas the user is reading        
+To store which animes the user is reading        
 
 - id
     - type : TEXT  PRIMARY KEY
@@ -36,32 +36,32 @@ To store which mangas the user is reading
 - img_url
     - type: TEXT NULL
 
-# chapters 
+# episodes 
 
-To know which chapters the user has read
+To know which episodes the user has read
 
 - id
     - type: TEXT  PRIMARY KEY
 - title
     - type: TEXT  NOT NULL
-- manga_id
+- anime_id
     - type: TEXT  NOT NULL
 - is_read
     - type: BOOLEAN NOT NULL DEFAULT 0
 - is_downloaded
     - type: BOOLEAN NOT NULL DEFAULT 0
 
-FOREIGN KEY (manga_id) REFERENCES mangas (id)
+FOREIGN KEY (anime_id) REFERENCES animes (id)
 
 # anime_history_union
 
-To query mangas that are in reading history or plan to read
+To query animes that are in reading history or plan to read
 
-- manga_id
+- anime_id
     - type: TEXT 
 - type_id
     - type: INTEGER 
 
-PRIMARY KEY (manga_id, type_id),
-FOREIGN KEY (manga_id) REFERENCES mangas (id),
+PRIMARY KEY (anime_id, type_id),
+FOREIGN KEY (anime_id) REFERENCES animes (id),
 FOREIGN KEY (type_id) REFERENCES history_types (id)

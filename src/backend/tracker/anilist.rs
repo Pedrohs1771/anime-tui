@@ -13,12 +13,12 @@ use reqwest::{Body, Client, StatusCode, Url};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::backend::tracker::{MangaToTrack, MangaTracker, MarkAsRead};
+use crate::backend::tracker::{AnimeToTrack, AnimeTracker, MarkAsRead};
 use crate::cli::AnilistTokenChecker;
 use crate::global::APP_USER_AGENT;
 
 #[derive(Debug, Deserialize, Serialize)]
-pub struct GetMangaByTitleQuery<'a> {
+pub struct GetAnimeByTitleQuery<'a> {
     title: &'a str,
 }
 
@@ -42,17 +42,17 @@ pub trait GraphqlBody: Sized {
     }
 }
 
-impl<'a> GetMangaByTitleQuery<'a> {
+impl<'a> GetAnimeByTitleQuery<'a> {
     fn new(title: &'a str) -> Self {
         Self { title }
     }
 }
 
-impl<'a> GraphqlBody for GetMangaByTitleQuery<'a> {
+impl<'a> GraphqlBody for GetAnimeByTitleQuery<'a> {
     fn query(&self) -> &'static str {
         r#"
             query ($search: String) { 
-              Media (search: $search, type: MANGA, sort : SEARCH_MATCH) { 
+              Media (search: $search, type: ANIME, sort : SEARCH_MATCH) { 
                 id
               }
             }
@@ -67,27 +67,27 @@ impl<'a> GraphqlBody for GetMangaByTitleQuery<'a> {
 }
 
 #[derive(Debug, Deserialize, Serialize)]
-pub struct MarkMangaAsReadQuery {
+pub struct MarkAnimeAsReadQuery {
     id: u32,
-    chapter_count: u32,
-    volume_number: u32,
+    episode_count: u32,
+    installment_number: u32,
 }
 
-impl MarkMangaAsReadQuery {
-    fn new(id: u32, chapter_count: u32, volume_number: u32) -> Self {
+impl MarkAnimeAsReadQuery {
+    fn new(id: u32, episode_count: u32, installment_number: u32) -> Self {
         Self {
             id,
-            chapter_count,
-            volume_number,
+            episode_count,
+            installment_number,
         }
     }
 }
 
-impl GraphqlBody for MarkMangaAsReadQuery {
+impl GraphqlBody for MarkAnimeAsReadQuery {
     fn query(&self) -> &'static str {
         r#"
-                mutation ($id: Int, $progress: Int, $progressVolumes : Int) {
-                  SaveMediaListEntry(mediaId: $id, progress: $progress, progressVolumes : $progressVolumes, status: CURRENT) {
+                mutation ($id: Int, $progress: Int, $progressInstallments : Int) {
+                  SaveMediaListEntry(mediaId: $id, progress: $progress, progressInstallments : $progressInstallments, status: CURRENT) {
                     id
                   }
                 }
@@ -97,25 +97,25 @@ impl GraphqlBody for MarkMangaAsReadQuery {
     fn variables(&self) -> serde_json::Value {
         json!({
             "id" : self.id,
-            "progress" : self.chapter_count,
-            "progressVolumes" : self.volume_number
+            "progress" : self.episode_count,
+            "progressInstallments" : self.installment_number
         })
     }
 }
 
 #[derive(Debug, Deserialize, Serialize, Default)]
-pub struct GetMangaByTitleResponse {
-    data: GetMangaByTitleData,
+pub struct GetAnimeByTitleResponse {
+    data: GetAnimeByTitleData,
 }
 
 #[derive(Debug, Deserialize, Serialize, Default)]
-pub struct GetMangaByTitleData {
+pub struct GetAnimeByTitleData {
     #[serde(rename = "Media")]
-    media: GetMangaByTitleMedia,
+    media: GetAnimeByTitleMedia,
 }
 
 #[derive(Debug, Deserialize, Serialize, Default)]
-pub struct GetMangaByTitleMedia {
+pub struct GetAnimeByTitleMedia {
     id: u32,
 }
 
@@ -164,15 +164,15 @@ impl GraphqlBody for GetUserIdBody {
     }
 }
 
-struct MarkMangaAsPlanToRead(u32);
+struct MarkAnimeAsPlanToRead(u32);
 
-impl MarkMangaAsPlanToRead {
+impl MarkAnimeAsPlanToRead {
     pub fn new(id: u32) -> Self {
         Self(id)
     }
 }
 
-impl GraphqlBody for MarkMangaAsPlanToRead {
+impl GraphqlBody for MarkAnimeAsPlanToRead {
     fn query(&self) -> &'static str {
         r#"
             mutation ($id: Int) {
@@ -292,17 +292,17 @@ impl Anilist {
     }
 }
 
-impl From<GetMangaByTitleResponse> for MangaToTrack {
-    fn from(value: GetMangaByTitleResponse) -> Self {
+impl From<GetAnimeByTitleResponse> for AnimeToTrack {
+    fn from(value: GetAnimeByTitleResponse) -> Self {
         Self {
             id: value.data.media.id.to_string(),
         }
     }
 }
 
-impl MangaTracker for Anilist {
-    async fn search_manga_by_title(&self, title: SearchTerm) -> Result<Option<MangaToTrack>, Box<dyn std::error::Error>> {
-        let query = GetMangaByTitleQuery::new(title.get());
+impl AnimeTracker for Anilist {
+    async fn search_anime_by_title(&self, title: SearchTerm) -> Result<Option<AnimeToTrack>, Box<dyn std::error::Error>> {
+        let query = GetAnimeByTitleQuery::new(title.get());
 
         let response = self.client.post(self.base_url.clone()).body(query.into_body()).send().await?;
 
@@ -310,14 +310,14 @@ impl MangaTracker for Anilist {
             return Ok(None);
         }
 
-        let response: GetMangaByTitleResponse = response.json().await?;
+        let response: GetAnimeByTitleResponse = response.json().await?;
 
-        Ok(Some(MangaToTrack::from(response)))
+        Ok(Some(AnimeToTrack::from(response)))
     }
 
-    async fn mark_manga_as_read_with_chapter_count(&self, manga: MarkAsRead<'_>) -> Result<(), Box<dyn Error>> {
+    async fn mark_anime_as_read_with_episode_count(&self, anime: MarkAsRead<'_>) -> Result<(), Box<dyn Error>> {
         let query =
-            MarkMangaAsReadQuery::new(manga.id.parse().unwrap_or(0), manga.chapter_number, manga.volume_number.unwrap_or(0));
+            MarkAnimeAsReadQuery::new(anime.id.parse().unwrap_or(0), anime.episode_number, anime.installment_number.unwrap_or(0));
 
         let response = self
             .client
@@ -336,8 +336,8 @@ impl MangaTracker for Anilist {
         Ok(())
     }
 
-    async fn mark_manga_as_plan_to_read(&self, manga_to_plan_to_read: super::PlanToReadArgs<'_>) -> Result<(), Box<dyn Error>> {
-        let query = MarkMangaAsPlanToRead::new(manga_to_plan_to_read.id.parse()?);
+    async fn mark_anime_as_plan_to_read(&self, anime_to_plan_to_read: super::PlanToReadArgs<'_>) -> Result<(), Box<dyn Error>> {
+        let query = MarkAnimeAsPlanToRead::new(anime_to_plan_to_read.id.parse()?);
 
         let response = self
             .client
@@ -349,7 +349,7 @@ impl MangaTracker for Anilist {
 
         if response.status() != StatusCode::OK {
             return Err(format!(
-                "could not mark manga as plan to read in anilist, more details of the response : \n {response:#?}  "
+                "could not mark anime as plan to read in anilist, more details of the response : \n {response:#?}  "
             )
             .into());
         }
@@ -387,11 +387,11 @@ mod tests {
     }
 
     #[test]
-    fn get_manga_by_title_query_is_built_as_expected() {
+    fn get_anime_by_title_query_is_built_as_expected() {
         let expected = json!({
             "query" : r#"
                 query ($search: String) { 
-                  Media (search: $search, type: MANGA, sort : SEARCH_MATCH) { 
+                  Media (search: $search, type: ANIME, sort : SEARCH_MATCH) { 
                     id
                   }
                 }
@@ -401,7 +401,7 @@ mod tests {
             }
         });
 
-        let query = GetMangaByTitleQuery::new("some_title");
+        let query = GetAnimeByTitleQuery::new("some_title");
 
         let as_json = query.into_json();
 
@@ -433,24 +433,24 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn anilist_searches_a_manga_by_its_title() {
+    async fn anilist_searches_a_anime_by_its_title() {
         let server = MockServer::start_async().await;
         let base_url: Url = server.base_url().parse().unwrap();
         let anilist = Anilist::new(base_url.clone());
 
-        let expected_manga = MangaToTrack {
+        let expected_anime = AnimeToTrack {
             id: "123123".to_string(),
         };
 
-        let expected_server_response: GetMangaByTitleResponse = GetMangaByTitleResponse {
-            data: GetMangaByTitleData {
-                media: GetMangaByTitleMedia {
-                    id: expected_manga.id.parse().unwrap(),
+        let expected_server_response: GetAnimeByTitleResponse = GetAnimeByTitleResponse {
+            data: GetAnimeByTitleData {
+                media: GetAnimeByTitleMedia {
+                    id: expected_anime.id.parse().unwrap(),
                 },
             },
         };
 
-        let expected_body_sent = GetMangaByTitleQuery::new("some_title").into_json();
+        let expected_body_sent = GetAnimeByTitleQuery::new("some_title").into_json();
 
         let request = server
             .mock_async(|when, then| {
@@ -461,22 +461,22 @@ mod tests {
             .await;
 
         let response = anilist
-            .search_manga_by_title(SearchTerm::trimmed_lowercased("some_title").unwrap())
+            .search_anime_by_title(SearchTerm::trimmed_lowercased("some_title").unwrap())
             .await
-            .expect("should search manga by title");
+            .expect("should search anime by title");
 
         request.assert_async().await;
 
-        assert_eq!(expected_manga, response.expect("should not be none"))
+        assert_eq!(expected_anime, response.expect("should not be none"))
     }
 
     #[tokio::test]
-    async fn anilist_searches_a_manga_by_its_title_and_returns_none_if_not_found() {
+    async fn anilist_searches_a_anime_by_its_title_and_returns_none_if_not_found() {
         let server = MockServer::start_async().await;
         let base_url: Url = server.base_url().parse().unwrap();
         let anilist = Anilist::new(base_url.clone());
 
-        let expected_body_sent = GetMangaByTitleQuery::new("some_title").into_json();
+        let expected_body_sent = GetAnimeByTitleQuery::new("some_title").into_json();
 
         let request = server
             .mock_async(|when, then| {
@@ -486,9 +486,9 @@ mod tests {
             .await;
 
         let response = anilist
-            .search_manga_by_title(SearchTerm::trimmed_lowercased("some_title").unwrap())
+            .search_anime_by_title(SearchTerm::trimmed_lowercased("some_title").unwrap())
             .await
-            .expect("should search manga by title");
+            .expect("should search anime by title");
 
         request.assert_async().await;
         assert!(response.is_none())
@@ -498,8 +498,8 @@ mod tests {
     fn mark_as_read_query_is_built_as_expected() {
         let expected = json!({
             "query" : r#"
-                mutation ($id: Int, $progress: Int, $progressVolumes : Int) {
-                  SaveMediaListEntry(mediaId: $id, progress: $progress, progressVolumes : $progressVolumes, status: CURRENT) {
+                mutation ($id: Int, $progress: Int, $progressInstallments : Int) {
+                  SaveMediaListEntry(mediaId: $id, progress: $progress, progressInstallments : $progressInstallments, status: CURRENT) {
                     id
                   }
                 }
@@ -507,12 +507,12 @@ mod tests {
             "variables" : {
                  "id" : 123,
                   "progress" : 2,
-                  "progressVolumes" : 1
+                  "progressInstallments" : 1
 
             }
         });
 
-        let mark_as_read_query = MarkMangaAsReadQuery::new(123, 2, 1);
+        let mark_as_read_query = MarkAnimeAsReadQuery::new(123, 2, 1);
 
         let as_json = mark_as_read_query.into_json();
 
@@ -539,7 +539,7 @@ mod tests {
             }
         });
 
-        let mark_as_plan_to_read_query = MarkMangaAsPlanToRead::new(123);
+        let mark_as_plan_to_read_query = MarkAnimeAsPlanToRead::new(123);
 
         let as_json = mark_as_plan_to_read_query.into_json();
 
@@ -593,7 +593,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn anilist_marks_manga_as_reading_with_chapter_and_volume_count() {
+    async fn anilist_marks_anime_as_reading_with_episode_and_installment_count() {
         let server = MockServer::start_async().await;
 
         let access_token = Uuid::new_v4().to_string();
@@ -601,11 +601,11 @@ mod tests {
         let anilist = Anilist::new(base_url.clone()).with_token(access_token.clone());
         //let anilist = Anilist::new(BASE_ANILIST_API_URL.parse().unwrap(), base_url).with_token(access_token.clone());
 
-        let manga_id = 86635;
-        let chapter = 10;
-        let volume_number = 1;
+        let anime_id = 86635;
+        let episode = 10;
+        let installment_number = 1;
 
-        let expected_body_sent = MarkMangaAsReadQuery::new(manga_id, chapter, volume_number).into_json();
+        let expected_body_sent = MarkAnimeAsReadQuery::new(anime_id, episode, installment_number).into_json();
 
         let request = server
             .mock_async(|when, then| {
@@ -615,10 +615,10 @@ mod tests {
             .await;
 
         anilist
-            .mark_manga_as_read_with_chapter_count(MarkAsRead {
-                id: &manga_id.to_string(),
-                chapter_number: chapter,
-                volume_number: Some(volume_number),
+            .mark_anime_as_read_with_episode_count(MarkAsRead {
+                id: &anime_id.to_string(),
+                episode_number: episode,
+                installment_number: Some(installment_number),
             })
             .await
             .expect("should be marked as read");
@@ -627,15 +627,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn anilist_marks_manga_as_plan_to_read() {
+    async fn anilist_marks_anime_as_plan_to_read() {
         let server = MockServer::start_async().await;
 
         let access_token = Uuid::new_v4().to_string();
         let base_url: Url = server.base_url().parse().unwrap();
         let anilist = Anilist::new(base_url.clone()).with_token(access_token.clone());
-        let manga_id = "86635";
+        let anime_id = "86635";
 
-        let expected_body_sent = MarkMangaAsPlanToRead::new(manga_id.parse().unwrap()).into_json();
+        let expected_body_sent = MarkAnimeAsPlanToRead::new(anime_id.parse().unwrap()).into_json();
 
         let request = server
             .mock_async(|when, then| {
@@ -645,7 +645,7 @@ mod tests {
             .await;
 
         anilist
-            .mark_manga_as_plan_to_read(PlanToReadArgs { id: manga_id })
+            .mark_anime_as_plan_to_read(PlanToReadArgs { id: anime_id })
             .await
             .expect("should not error");
 

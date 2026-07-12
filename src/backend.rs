@@ -14,8 +14,8 @@ pub mod cache;
 pub mod database;
 pub mod error_log;
 pub mod html_parser;
-pub mod manga_downloader;
-pub mod manga_provider;
+pub mod anime_downloader;
+pub mod anime_provider;
 pub mod migration;
 pub mod release_notifier;
 pub mod secrets;
@@ -33,7 +33,7 @@ pub enum AppDirectories {
 
 static ERROR_LOGS_FILE: &str = "anime-tui-error-logs.txt";
 
-static DATABASE_FILE: &str = "manga-tui-history.db";
+static DATABASE_FILE: &str = "anime-tui-history.db";
 
 impl AppDirectories {
     pub fn get_full_path(self) -> PathBuf {

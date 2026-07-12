@@ -11,14 +11,14 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use self::feed::Feed;
 use self::home::Home;
-use self::manga::MangaPage;
-use self::reader::MangaReader;
+use self::anime::AnimePage;
+use self::reader::AnimeReader;
 use self::search::{InputMode, SearchPage};
 use super::widgets::Component;
-use crate::backend::manga_provider::{ChapterToRead, ListOfChapters, Manga, MangaProvider, MangaProviders, Pagination};
-use crate::backend::tracker::MangaTracker;
+use crate::backend::anime_provider::{EpisodeToRead, ListOfEpisodes, Anime, AnimeProvider, AnimeProviders, Pagination};
+use crate::backend::tracker::AnimeTracker;
 use crate::backend::tui::{Action, Events};
-use crate::config::MangaTuiConfig;
+use crate::config::AnimeTuiConfig;
 use crate::global::INSTRUCTIONS_STYLE;
 use crate::view::pages::*;
 use crate::view::widgets::ErrorModal;
@@ -30,19 +30,19 @@ pub enum AppState {
 }
 
 #[derive(PartialEq, Eq, Debug, Clone, Default)]
-pub struct MangaToRead {
+pub struct AnimeToRead {
     pub title: String,
-    pub manga_id: String,
-    pub list: ListOfChapters,
+    pub anime_id: String,
+    pub list: ListOfEpisodes,
 }
 
-/// The application which owns every `page` or section in manga-tui
-/// its job mainly consists of displaying the selected page, passing the `manga_provider` to each
+/// The application which owns every `page` or section in anime-tui
+/// its job mainly consists of displaying the selected page, passing the `anime_provider` to each
 /// page handling when to quit and switching between pages based on user inputs
 pub struct App<T, S>
 where
-    T: MangaProvider,
-    S: MangaTracker,
+    T: AnimeProvider,
+    S: AnimeTracker,
 {
     pub global_action_tx: UnboundedSender<Action>,
     pub global_action_rx: UnboundedReceiver<Action>,
@@ -50,13 +50,13 @@ where
     pub global_event_rx: UnboundedReceiver<Events>,
     pub state: AppState,
     pub current_tab: SelectedPage,
-    pub manga_page: Option<MangaPage<T, S>>,
-    pub manga_reader_page: Option<MangaReader<T, S>>,
+    pub anime_page: Option<AnimePage<T, S>>,
+    pub anime_reader_page: Option<AnimeReader<T, S>>,
     pub search_page: SearchPage<T, S>,
     pub home_page: Home<T>,
     pub feed_page: Feed<T>,
-    manga_provider: Arc<T>,
-    manga_tracker: Option<S>,
+    anime_provider: Arc<T>,
+    anime_tracker: Option<S>,
     error_message: Option<String>,
     // The picker is what decides how big a image needs to be rendered depending on the user's
     // terminal font size and the graphics it supports
@@ -66,14 +66,14 @@ where
 
 impl<T, S> Component for App<T, S>
 where
-    T: MangaProvider,
-    S: MangaTracker,
+    T: AnimeProvider,
+    S: AnimeTracker,
 {
     type Actions = Action;
 
     fn render(&mut self, area: Rect, frame: &mut Frame<'_>) {
-        if self.manga_reader_page.is_some() && self.current_tab == SelectedPage::ReaderTab {
-            self.manga_reader_page.as_mut().unwrap().render(area, frame);
+        if self.anime_reader_page.is_some() && self.current_tab == SelectedPage::ReaderTab {
+            self.anime_reader_page.as_mut().unwrap().render(area, frame);
         } else {
             let main_layout = Layout::vertical([Constraint::Percentage(6), Constraint::Percentage(94)]);
 
@@ -92,9 +92,9 @@ where
     fn handle_events(&mut self, events: Events) {
         match events {
             Events::Key(key_event) => self.handle_key_events(key_event),
-            Events::GoToMangaPage(manga) => self.go_to_manga_page(manga),
-            Events::ReadChapter(chapter_response, manga_to_read) => {
-                self.go_to_read_chapter(chapter_response, manga_to_read, self.manga_tracker.clone())
+            Events::GoToAnimePage(anime) => self.go_to_anime_page(anime),
+            Events::ReadEpisode(episode_response, anime_to_read) => {
+                self.go_to_read_episode(episode_response, anime_to_read, self.anime_tracker.clone())
             },
             Events::GoSearchPage => {
                 self.go_search_page();
@@ -104,10 +104,10 @@ where
 
             Events::Error(message) => self.display_error_message(message),
 
-            Events::GoBackMangaPage => {
-                if self.current_tab == SelectedPage::ReaderTab && self.manga_reader_page.is_some() {
-                    self.manga_reader_page.as_mut().unwrap().clean_up();
-                    self.current_tab = SelectedPage::MangaTab;
+            Events::GoBackAnimePage => {
+                if self.current_tab == SelectedPage::ReaderTab && self.anime_reader_page.is_some() {
+                    self.anime_reader_page.as_mut().unwrap().clean_up();
+                    self.current_tab = SelectedPage::AnimeTab;
                 }
             },
             _ => {},
@@ -127,12 +127,12 @@ where
 
 impl<T, S> App<T, S>
 where
-    T: MangaProvider,
-    S: MangaTracker,
+    T: AnimeProvider,
+    S: AnimeTracker,
 {
     pub fn new(
         api_client: T,
-        manga_tracker: Option<S>,
+        anime_tracker: Option<S>,
         picker: Option<Picker>,
         filters_state: T::FiltersHandler,
         filter_widget: T::Widget,
@@ -152,13 +152,13 @@ where
             search_page: SearchPage::new(
                 picker,
                 Arc::clone(&provider),
-                manga_tracker.clone(),
+                anime_tracker.clone(),
                 filters_state,
                 filter_widget,
                 Pagination::from_first_page(match which_provider {
-                    MangaProviders::Mangadex => 10,
-                    MangaProviders::Weebcentral => 24,
-                    MangaProviders::Mangapill => 50,
+                    AnimeProviders::Mangadex => 10,
+                    AnimeProviders::Weebcentral => 24,
+                    AnimeProviders::Mangapill => 50,
                 }),
             )
             .with_global_sender(global_event_tx.clone()),
@@ -166,16 +166,16 @@ where
                 .with_global_sender(global_event_tx.clone())
                 .with_api_client(Arc::clone(&provider)),
             home_page: Home::new(picker, Arc::clone(&provider)).with_global_sender(global_event_tx.clone()),
-            manga_page: None,
-            manga_reader_page: None,
+            anime_page: None,
+            anime_reader_page: None,
             global_action_tx,
             global_action_rx,
             global_event_tx,
             global_event_rx,
-            manga_tracker,
+            anime_tracker,
             state: AppState::Runnning,
             error_message: None,
-            manga_provider: Arc::clone(&provider),
+            anime_provider: Arc::clone(&provider),
         }
     }
 
@@ -188,8 +188,8 @@ where
             SelectedPage::Home => 0,
             SelectedPage::Search => 1,
             SelectedPage::Feed => 2,
-            SelectedPage::MangaTab => {
-                titles.push(" 📖 Manga page");
+            SelectedPage::AnimeTab => {
+                titles.push(" 📖 Anime page");
                 3
             },
             _ => 0,
@@ -223,7 +223,7 @@ where
     pub fn render_pages(&mut self, area: Rect, frame: &mut Frame<'_>) {
         match self.current_tab {
             SelectedPage::Search => self.render_search_page(area, frame),
-            SelectedPage::MangaTab => self.render_manga_page(area, frame),
+            SelectedPage::AnimeTab => self.render_anime_page(area, frame),
             SelectedPage::Home => self.render_home_page(area, frame),
             SelectedPage::Feed => self.render_feed_page(area, frame),
             // Reader tab should be on full screen
@@ -239,8 +239,8 @@ where
         self.search_page.render(area, frame);
     }
 
-    pub fn render_manga_page(&mut self, area: Rect, frame: &mut Frame<'_>) {
-        if let Some(page) = self.manga_page.as_mut() {
+    pub fn render_anime_page(&mut self, area: Rect, frame: &mut Frame<'_>) {
+        if let Some(page) = self.anime_page.as_mut() {
             page.render(area, frame);
         }
     }
@@ -249,13 +249,13 @@ where
         self.home_page.render(area, frame);
     }
 
-    /// This method ensures a chapter is bookmarked on quit as well
+    /// This method ensures a episode is bookmarked on quit as well
     /// only if auto_bookmark = true
     fn auto_bookmark_on_quit(&mut self) {
-        if let Some(reader_page) = self.manga_reader_page.as_mut()
+        if let Some(reader_page) = self.anime_reader_page.as_mut()
             && reader_page.auto_bookmark
         {
-            reader_page.bookmark_current_chapter();
+            reader_page.bookmark_current_episode();
         }
     }
 
@@ -273,7 +273,7 @@ where
     }
 
     fn handle_key_events(&mut self, key_event: KeyEvent) {
-        if self.manga_page.as_ref().is_some_and(|page| page.is_downloading_all_chapters()) {
+        if self.anime_page.as_ref().is_some_and(|page| page.is_downloading_all_episodes()) {
             return;
         }
 
@@ -302,65 +302,65 @@ where
     }
 
     fn go_search_page(&mut self) {
-        if self.manga_page.is_some() {
-            self.manga_page.as_mut().unwrap().clean_up();
-            self.manga_page = None;
+        if self.anime_page.is_some() {
+            self.anime_page.as_mut().unwrap().clean_up();
+            self.anime_page = None;
         }
         self.feed_page.clean_up();
         self.current_tab = SelectedPage::Search;
     }
 
-    fn go_to_manga_page(&mut self, manga: Manga) {
-        if self.manga_reader_page.is_some() {
-            self.manga_reader_page.as_mut().unwrap().clean_up();
-            self.manga_reader_page = None;
+    fn go_to_anime_page(&mut self, anime: Anime) {
+        if self.anime_reader_page.is_some() {
+            self.anime_reader_page.as_mut().unwrap().clean_up();
+            self.anime_reader_page = None;
         }
 
         self.feed_page.clean_up();
 
-        self.current_tab = SelectedPage::MangaTab;
+        self.current_tab = SelectedPage::AnimeTab;
 
-        let config = MangaTuiConfig::get();
+        let config = AnimeTuiConfig::get();
 
-        let manga_page = MangaPage::new(manga, self.picker, Arc::clone(&self.manga_provider))
+        let anime_page = AnimePage::new(anime, self.picker, Arc::clone(&self.anime_provider))
             .with_global_sender(self.global_event_tx.clone())
             .auto_bookmark(config.auto_bookmark)
-            .with_manga_tracker(self.manga_tracker.clone());
+            .with_anime_tracker(self.anime_tracker.clone());
 
-        self.manga_page = Some(manga_page);
+        self.anime_page = Some(anime_page);
     }
 
-    fn go_to_read_chapter(&mut self, chapter_to_read: ChapterToRead, manga_to_read: MangaToRead, manga_tracker: Option<S>) {
+    fn go_to_read_episode(&mut self, episode_to_read: EpisodeToRead, anime_to_read: AnimeToRead, anime_tracker: Option<S>) {
         self.home_page.clean_up();
         self.feed_page.clean_up();
         self.current_tab = SelectedPage::ReaderTab;
 
-        let mut manga_reader = MangaReader::new(
-            chapter_to_read,
-            manga_to_read.manga_id,
+        let mut anime_reader = AnimeReader::new(
+            episode_to_read,
+            anime_to_read.anime_id,
             self.picker.as_ref().cloned().unwrap(),
-            Arc::clone(&self.manga_provider),
+            Arc::clone(&self.anime_provider),
         )
         .with_global_sender(self.global_event_tx.clone())
-        .with_list_of_chapters(manga_to_read.list)
-        .with_manga_title(manga_to_read.title)
-        .with_manga_tracker(manga_tracker);
+        .with_list_of_episodes(anime_to_read.list)
+        .with_anime_title(anime_to_read.title)
+        .with_anime_tracker(anime_tracker);
 
-        let config = MangaTuiConfig::get();
+        let config = AnimeTuiConfig::get();
 
         if config.auto_bookmark {
-            manga_reader.set_auto_bookmark();
+            anime_reader.set_auto_bookmark();
         }
 
-        manga_reader.init_fetching_pages();
+        anime_reader.init_fetching_pages();
 
-        self.manga_reader_page = Some(manga_reader);
+        self.anime_reader_page = Some(anime_reader);
     }
 
     fn go_to_home(&mut self) {
-        if self.manga_page.is_some() {
-            self.manga_page.as_mut().unwrap().clean_up();
-            self.manga_page = None;
+        if self.anime_page.is_some() {
+            self.anime_page.as_mut().unwrap().clean_up();
+            self.anime_page = None;
         }
 
         self.feed_page.clean_up();
@@ -373,9 +373,9 @@ where
     }
 
     fn go_feed_page(&mut self) {
-        if self.manga_page.is_some() {
-            self.manga_page.as_mut().unwrap().clean_up();
-            self.manga_page = None;
+        if self.anime_page.is_some() {
+            self.anime_page.as_mut().unwrap().clean_up();
+            self.anime_page = None;
         }
         self.feed_page.init_search();
         self.current_tab = SelectedPage::Feed;
@@ -398,11 +398,11 @@ where
                 SelectedPage::Search => {
                     self.search_page.handle_events(event);
                 },
-                SelectedPage::MangaTab => {
-                    self.manga_page.as_mut().unwrap().handle_events(event);
+                SelectedPage::AnimeTab => {
+                    self.anime_page.as_mut().unwrap().handle_events(event);
                 },
                 SelectedPage::ReaderTab => {
-                    self.manga_reader_page.as_mut().unwrap().handle_events(event);
+                    self.anime_reader_page.as_mut().unwrap().handle_events(event);
                 },
                 SelectedPage::Home => {
                     self.home_page.handle_events(event);
@@ -425,15 +425,15 @@ where
                     self.search_page.update(search_page_action);
                 }
             },
-            SelectedPage::MangaTab => {
-                if let Some(manga_page) = self.manga_page.as_mut()
-                    && let Ok(action) = manga_page.local_action_rx.try_recv()
+            SelectedPage::AnimeTab => {
+                if let Some(anime_page) = self.anime_page.as_mut()
+                    && let Ok(action) = anime_page.local_action_rx.try_recv()
                 {
-                    manga_page.update(action);
+                    anime_page.update(action);
                 }
             },
             SelectedPage::ReaderTab => {
-                if let Some(reader_page) = self.manga_reader_page.as_mut()
+                if let Some(reader_page) = self.anime_reader_page.as_mut()
                     && let Ok(reader_action) = reader_page.local_action_rx.try_recv()
                 {
                     reader_page.update(reader_action);
@@ -453,9 +453,9 @@ where
     }
 
     #[cfg(test)]
-    fn with_manga_page(mut self) -> Self {
-        self.manga_page =
-            Some(MangaPage::new(crate::backend::manga_provider::Manga::default(), None, Arc::clone(&self.manga_provider)));
+    fn with_anime_page(mut self) -> Self {
+        self.anime_page =
+            Some(AnimePage::new(crate::backend::anime_provider::Anime::default(), None, Arc::clone(&self.anime_provider)));
 
         self
     }
@@ -467,13 +467,13 @@ mod tests {
     use pretty_assertions::assert_eq;
 
     use super::*;
-    use crate::backend::manga_provider::mock::{MockFilterState, MockFiltersHandler, MockMangaPageProvider, MockWidgetFilter};
-    use crate::backend::manga_provider::{Languages, SortedVolumes, Volumes};
-    use crate::backend::tracker::MangaTracker;
+    use crate::backend::anime_provider::mock::{MockFilterState, MockFiltersHandler, MockAnimePageProvider, MockWidgetFilter};
+    use crate::backend::anime_provider::{Languages, SortedInstallments, Installments};
+    use crate::backend::tracker::AnimeTracker;
     use crate::global::test_utils::TrackerTest;
     use crate::view::widgets::press_key;
 
-    fn tick<T: MangaProvider, S: MangaTracker>(app: &mut App<T, S>) {
+    fn tick<T: AnimeProvider, S: AnimeTracker>(app: &mut App<T, S>) {
         let max_amoun_ticks = 10;
         let mut count = 0;
 
@@ -491,8 +491,8 @@ mod tests {
 
     #[test]
     fn goes_to_home_page() {
-        let mut app: App<MockMangaPageProvider, TrackerTest> =
-            App::new(MockMangaPageProvider::new(), None, None, MockFiltersHandler::new(MockFilterState {}), MockWidgetFilter {});
+        let mut app: App<MockAnimePageProvider, TrackerTest> =
+            App::new(MockAnimePageProvider::new(), None, None, MockFiltersHandler::new(MockFilterState {}), MockWidgetFilter {});
 
         let first_event = app.global_event_rx.blocking_recv().expect("no event was sent");
 
@@ -502,8 +502,8 @@ mod tests {
 
     #[test]
     fn can_go_to_search_page_by_pressing_i() {
-        let mut app: App<MockMangaPageProvider, TrackerTest> =
-            App::new(MockMangaPageProvider::new(), None, None, MockFiltersHandler::new(MockFilterState {}), MockWidgetFilter {});
+        let mut app: App<MockAnimePageProvider, TrackerTest> =
+            App::new(MockAnimePageProvider::new(), None, None, MockFiltersHandler::new(MockFilterState {}), MockWidgetFilter {});
 
         press_key(&mut app, KeyCode::Char('i'));
 
@@ -514,8 +514,8 @@ mod tests {
 
     #[test]
     fn can_go_to_home_by_pressing_u() {
-        let mut app: App<MockMangaPageProvider, TrackerTest> =
-            App::new(MockMangaPageProvider::new(), None, None, MockFiltersHandler::new(MockFilterState {}), MockWidgetFilter {});
+        let mut app: App<MockAnimePageProvider, TrackerTest> =
+            App::new(MockAnimePageProvider::new(), None, None, MockFiltersHandler::new(MockFilterState {}), MockWidgetFilter {});
 
         app.go_search_page();
 
@@ -528,8 +528,8 @@ mod tests {
 
     #[test]
     fn can_go_to_feed_by_pressing_o() {
-        let mut app: App<MockMangaPageProvider, TrackerTest> =
-            App::new(MockMangaPageProvider::new(), None, None, MockFiltersHandler::new(MockFilterState {}), MockWidgetFilter {});
+        let mut app: App<MockAnimePageProvider, TrackerTest> =
+            App::new(MockAnimePageProvider::new(), None, None, MockFiltersHandler::new(MockFilterState {}), MockWidgetFilter {});
 
         press_key(&mut app, KeyCode::Char('o'));
 
@@ -539,12 +539,12 @@ mod tests {
     }
 
     #[test]
-    fn doesnt_listen_to_key_events_if_it_is_downloading_all_chapters() {
-        let mut app: App<MockMangaPageProvider, TrackerTest> =
-            App::new(MockMangaPageProvider::new(), None, None, MockFiltersHandler::new(MockFilterState {}), MockWidgetFilter {})
-                .with_manga_page();
+    fn doesnt_listen_to_key_events_if_it_is_downloading_all_episodes() {
+        let mut app: App<MockAnimePageProvider, TrackerTest> =
+            App::new(MockAnimePageProvider::new(), None, None, MockFiltersHandler::new(MockFilterState {}), MockWidgetFilter {})
+                .with_anime_page();
 
-        app.manga_page.as_mut().unwrap().start_downloading_all_chapters();
+        app.anime_page.as_mut().unwrap().start_downloading_all_episodes();
 
         press_key(&mut app, KeyCode::Char('o'));
         press_key(&mut app, KeyCode::Char('i'));
@@ -557,49 +557,49 @@ mod tests {
 
     #[test]
     fn reader_page_is_initialized_corectly() {
-        let mut app: App<MockMangaPageProvider, TrackerTest> = App::new(
-            MockMangaPageProvider::new(),
+        let mut app: App<MockAnimePageProvider, TrackerTest> = App::new(
+            MockAnimePageProvider::new(),
             None,
             Some(Picker::new((8, 8))),
             MockFiltersHandler::new(MockFilterState {}),
             MockWidgetFilter {},
         )
-        .with_manga_page();
+        .with_anime_page();
 
-        let chapter_to_read = ChapterToRead {
+        let episode_to_read = EpisodeToRead {
             id: "some_id".to_string(),
             title: "some_title".to_string(),
             number: 1.0,
-            volume_number: Some("1".to_string()),
+            installment_number: Some("1".to_string()),
             num_page_bookmarked: None,
             language: Languages::default(),
             pages_url: vec!["http://localhost:3000".parse().unwrap()],
         };
 
-        let list_of_chapter: ListOfChapters = ListOfChapters {
-            volumes: SortedVolumes::new(vec![Volumes {
-                volume: "1".to_string(),
+        let list_of_episode: ListOfEpisodes = ListOfEpisodes {
+            installments: SortedInstallments::new(vec![Installments {
+                installment: "1".to_string(),
                 ..Default::default()
             }]),
         };
 
-        let manga_tracker = TrackerTest::new();
+        let anime_tracker = TrackerTest::new();
 
-        app.go_to_read_chapter(
-            chapter_to_read,
-            MangaToRead {
+        app.go_to_read_episode(
+            episode_to_read,
+            AnimeToRead {
                 title: "some_title".to_string(),
-                manga_id: "some_manga_id".to_string(),
-                list: list_of_chapter.clone(),
+                anime_id: "some_anime_id".to_string(),
+                list: list_of_episode.clone(),
             },
-            Some(manga_tracker),
+            Some(anime_tracker),
         );
 
-        let reader_page = app.manga_reader_page.unwrap();
+        let reader_page = app.anime_reader_page.unwrap();
 
         assert!(reader_page.global_event_tx.is_some());
-        assert_eq!(reader_page.list_of_chapters, list_of_chapter);
+        assert_eq!(reader_page.list_of_episodes, list_of_episode);
         assert_eq!(SelectedPage::ReaderTab, app.current_tab);
-        assert!(reader_page.manga_tracker.is_some());
+        assert!(reader_page.anime_tracker.is_some());
     }
 }

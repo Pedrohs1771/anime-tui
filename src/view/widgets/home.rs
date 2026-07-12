@@ -6,7 +6,7 @@ use ratatui::widgets::{Block, Paragraph, StatefulWidget, Widget, Wrap};
 use ratatui_image::Image;
 use throbber_widgets_tui::{Throbber, ThrobberState};
 
-use crate::backend::manga_provider::{PopularManga, RecentlyAddedManga};
+use crate::backend::anime_provider::{PopularAnime, RecentlyAddedAnime};
 use crate::common::ImageState;
 
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -18,21 +18,21 @@ pub enum CarrouselState {
 }
 
 #[derive(Clone)]
-pub struct CarrouselItemPopularManga {
-    pub manga: PopularManga,
+pub struct CarrouselItemPopularAnime {
+    pub anime: PopularAnime,
     pub loader_state: ThrobberState,
 }
 
-impl CarrouselItemPopularManga {
-    fn new(manga: PopularManga, loader_state: ThrobberState) -> Self {
+impl CarrouselItemPopularAnime {
+    fn new(anime: PopularAnime, loader_state: ThrobberState) -> Self {
         Self {
-            manga,
+            anime,
             loader_state,
         }
     }
 
     fn render_cover(&mut self, area: Rect, buf: &mut Buffer, state: &mut ImageState) {
-        match state.get_image_state(&self.manga.id) {
+        match state.get_image_state(&self.anime.id) {
             Some(image_state) => {
                 let cover = Image::new(image_state.as_ref());
                 Widget::render(cover, area, buf);
@@ -57,24 +57,24 @@ impl CarrouselItemPopularManga {
         let [tags_area, status_area] =
             Layout::horizontal([Constraint::Percentage(80), Constraint::Percentage(20)]).areas(tags_area);
 
-        Block::bordered().title(self.manga.title.clone()).render(area, buf);
+        Block::bordered().title(self.anime.title.clone()).render(area, buf);
 
-        Paragraph::new(Line::from_iter(self.manga.genres.clone()))
+        Paragraph::new(Line::from_iter(self.anime.genres.clone()))
             .wrap(Wrap { trim: true })
             .render(tags_area, buf);
 
-        if let Some(status) = self.manga.status {
+        if let Some(status) = self.anime.status {
             Paragraph::new(Line::from(Span::from(status)))
                 .wrap(Wrap { trim: true })
                 .render(status_area, buf);
         }
 
-        Paragraph::new(self.manga.description.clone())
+        Paragraph::new(self.anime.description.clone())
             .wrap(Wrap { trim: true })
             .render(description_area, buf);
     }
 
-    pub fn from_response(value: PopularManga) -> Self {
+    pub fn from_response(value: PopularAnime) -> Self {
         Self::new(value, ThrobberState::default())
     }
 
@@ -84,14 +84,14 @@ impl CarrouselItemPopularManga {
 }
 
 #[derive(Default, Clone)]
-pub struct PopularMangaCarrousel {
-    pub items: Vec<CarrouselItemPopularManga>,
+pub struct PopularAnimeCarrousel {
+    pub items: Vec<CarrouselItemPopularAnime>,
     pub current_item_visible_index: usize,
     pub state: CarrouselState,
     pub can_display_images: bool,
 }
 
-impl StatefulWidget for PopularMangaCarrousel {
+impl StatefulWidget for PopularAnimeCarrousel {
     type State = ImageState;
 
     fn render(mut self, area: Rect, buf: &mut Buffer, state: &mut Self::State) {
@@ -114,18 +114,18 @@ impl StatefulWidget for PopularMangaCarrousel {
                 };
             },
             CarrouselState::NotFound => {
-                Block::bordered().title("Mangas not found").render(area, buf);
+                Block::bordered().title("Animes not found").render(area, buf);
             },
         }
     }
 }
 
-impl PopularMangaCarrousel {
-    pub fn from_response(response: Vec<PopularManga>, can_display_images: bool) -> Self {
-        let mut items: Vec<CarrouselItemPopularManga> = vec![];
+impl PopularAnimeCarrousel {
+    pub fn from_response(response: Vec<PopularAnime>, can_display_images: bool) -> Self {
+        let mut items: Vec<CarrouselItemPopularAnime> = vec![];
 
-        for manga in response {
-            items.push(CarrouselItemPopularManga::from_response(manga))
+        for anime in response {
+            items.push(CarrouselItemPopularAnime::from_response(anime))
         }
 
         Self {
@@ -156,7 +156,7 @@ impl PopularMangaCarrousel {
         }
     }
 
-    pub fn get_current_item(&self) -> Option<&CarrouselItemPopularManga> {
+    pub fn get_current_item(&self) -> Option<&CarrouselItemPopularAnime> {
         if self.state == CarrouselState::Displaying { self.items.get(self.current_item_visible_index) } else { None }
     }
 
@@ -166,14 +166,14 @@ impl PopularMangaCarrousel {
 }
 
 #[derive(Clone)]
-pub struct CarrouselItemRecentlyAddedManga {
-    pub manga: RecentlyAddedManga,
+pub struct CarrouselItemRecentlyAddedAnime {
+    pub anime: RecentlyAddedAnime,
     pub loader_state: ThrobberState,
 }
 
-impl CarrouselItemRecentlyAddedManga {
+impl CarrouselItemRecentlyAddedAnime {
     fn render_cover(&mut self, area: Rect, buf: &mut Buffer, state: &mut ImageState) {
-        match state.get_image_state(&self.manga.id) {
+        match state.get_image_state(&self.anime.id) {
             Some(image_state) => {
                 let cover = Image::new(image_state.as_ref());
                 Widget::render(cover, area, buf);
@@ -197,7 +197,7 @@ impl CarrouselItemRecentlyAddedManga {
 
 #[derive(Clone)]
 pub struct RecentlyAddedCarrousel {
-    pub items: Vec<CarrouselItemRecentlyAddedManga>,
+    pub items: Vec<CarrouselItemRecentlyAddedAnime>,
     pub selected_item_index: usize,
     pub amount_items_per_page: usize,
     pub state: CarrouselState,
@@ -218,7 +218,7 @@ impl StatefulWidget for RecentlyAddedCarrousel {
         .margin(1)
         .split(area);
 
-        let manga_constraints = if self.can_display_images {
+        let anime_constraints = if self.can_display_images {
             [Constraint::Percentage(80), Constraint::Percentage(20)]
         } else {
             [Constraint::Percentage(30), Constraint::Percentage(70)]
@@ -226,21 +226,21 @@ impl StatefulWidget for RecentlyAddedCarrousel {
 
         match self.state {
             CarrouselState::Displaying => {
-                for (index, area_manga) in layout.iter().enumerate() {
-                    let margin = area_manga.inner(Margin {
+                for (index, area_anime) in layout.iter().enumerate() {
+                    let margin = area_anime.inner(Margin {
                         horizontal: 1,
                         vertical: 1,
                     });
 
-                    let [top, bottom] = Layout::vertical(manga_constraints).areas(margin);
+                    let [top, bottom] = Layout::vertical(anime_constraints).areas(margin);
 
                     if let Some(item) = self.items.get_mut(index) {
                         if self.can_display_images {
                             item.render_cover(top, buf, state);
-                            Paragraph::new(item.manga.title.clone()).render(bottom, buf);
+                            Paragraph::new(item.anime.title.clone()).render(bottom, buf);
                         } else {
-                            Paragraph::new(item.manga.title.clone()).wrap(Wrap { trim: true }).render(top, buf);
-                            Paragraph::new(item.manga.description.clone())
+                            Paragraph::new(item.anime.title.clone()).wrap(Wrap { trim: true }).render(top, buf);
+                            Paragraph::new(item.anime.description.clone())
                                 .wrap(Wrap { trim: true })
                                 .render(bottom, buf);
                         }
@@ -249,24 +249,24 @@ impl StatefulWidget for RecentlyAddedCarrousel {
                     if self.selected_item_index == index {
                         Block::bordered()
                             .border_style(Style::default().fg(Color::Yellow))
-                            .render(*area_manga, buf);
+                            .render(*area_anime, buf);
                     }
                 }
             },
             CarrouselState::Searching => {
-                Block::bordered().title("Searching recent mangas").render(area, buf);
+                Block::bordered().title("Searching recent animes").render(area, buf);
                 if self.can_display_images {
                     let margin = layout[0].inner(Margin {
                         horizontal: 1,
                         vertical: 1,
                     });
 
-                    let [cover_area, _b] = Layout::vertical(manga_constraints).areas(margin);
+                    let [cover_area, _b] = Layout::vertical(anime_constraints).areas(margin);
                     state.set_area(cover_area);
                 }
             },
             CarrouselState::NotFound => {
-                Block::bordered().title("Could not get recent mangas").render(area, buf);
+                Block::bordered().title("Could not get recent animes").render(area, buf);
             },
         }
     }
@@ -295,7 +295,7 @@ impl RecentlyAddedCarrousel {
         }
     }
 
-    pub fn get_current_selected_manga(&self) -> Option<&CarrouselItemRecentlyAddedManga> {
+    pub fn get_current_selected_anime(&self) -> Option<&CarrouselItemRecentlyAddedAnime> {
         if self.state == CarrouselState::Displaying { self.items.get(self.selected_item_index) } else { None }
     }
 
@@ -303,12 +303,12 @@ impl RecentlyAddedCarrousel {
         self.items.iter_mut().for_each(|item| item.tick());
     }
 
-    pub fn from_response(response: Vec<RecentlyAddedManga>, can_display_images: bool) -> Self {
-        let mut items: Vec<CarrouselItemRecentlyAddedManga> = vec![];
+    pub fn from_response(response: Vec<RecentlyAddedAnime>, can_display_images: bool) -> Self {
+        let mut items: Vec<CarrouselItemRecentlyAddedAnime> = vec![];
 
-        for mangas in response {
-            items.push(CarrouselItemRecentlyAddedManga {
-                manga: mangas,
+        for animes in response {
+            items.push(CarrouselItemRecentlyAddedAnime {
+                anime: animes,
                 loader_state: ThrobberState::default(),
             });
         }

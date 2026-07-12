@@ -32,7 +32,7 @@ impl Widget for PagesItem {
         Self: Sized,
     {
         let layout = Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)]);
-        let [chapter_number_area, loader_area] = layout.areas(area);
+        let [episode_number_area, loader_area] = layout.areas(area);
 
         let block_style = self.style;
 
@@ -48,7 +48,7 @@ impl Widget for PagesItem {
                     .throbber_set(throbber_widgets_tui::BRAILLE_SIX)
                     .use_type(throbber_widgets_tui::WhichUse::Spin);
 
-                page.render(chapter_number_area, buf);
+                page.render(episode_number_area, buf);
 
                 StatefulWidget::render(loader, loader_area, buf, &mut self.loading_state);
             },
@@ -56,11 +56,11 @@ impl Widget for PagesItem {
                 page.render(area, buf);
             },
             PageItemState::FailedLoad => {
-                page.render(chapter_number_area, buf);
+                page.render(episode_number_area, buf);
                 Paragraph::new("⚠").wrap(Wrap { trim: true }).red().bold().render(loader_area, buf);
             },
             PageItemState::Waiting => {
-                page.render(chapter_number_area, buf);
+                page.render(episode_number_area, buf);
                 Paragraph::new("💤").wrap(Wrap { trim: true }).bold().render(loader_area, buf);
             },
         }

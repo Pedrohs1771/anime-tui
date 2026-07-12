@@ -1,6 +1,6 @@
-//! Configuration management for manga-tui.
+//! Configuration management for anime-tui.
 //!
-//! This module provides the configuration system for manga-tui, including
+//! This module provides the configuration system for anime-tui, including
 //! config file creation, updating, and reading. It supports default values,
 //! table parameters, and ensures the config file is always up-to-date with
 //! the latest parameters.
@@ -17,14 +17,14 @@ use serde::{Deserialize, Serialize};
 use strum_macros::{Display, EnumIter};
 use toml::Table;
 
-use crate::backend::manga_provider::MangaProviders;
+use crate::backend::anime_provider::AnimeProviders;
 use crate::cli::Credentials;
 
 static CONFIG_FILE_NAME: &str = "config.toml";
 
 static CONFIG_FILE_NAME_BACKUP: &str = "config_backup.toml";
 
-static CONFIG: OnceCell<MangaTuiConfig> = OnceCell::new();
+static CONFIG: OnceCell<AnimeTuiConfig> = OnceCell::new();
 
 static CONFIG_DIR_PATH: LazyLock<Option<PathBuf>> = LazyLock::new(|| {
     directories::ProjectDirs::from("", "", "anime-tui").map(|project_dirs| project_dirs.config_dir().to_path_buf())
@@ -98,7 +98,7 @@ impl ConfigParam for DownloadTypeParam {
     }
 
     fn comments(&self) -> &'static str {
-        "The format of the manga downloaded"
+        "The format of the anime downloaded"
     }
 
     fn values(&self) -> &'static str {
@@ -140,7 +140,7 @@ impl ConfigParam for AutoBookmarkParam {
     }
 
     fn comments(&self) -> &'static str {
-        "Whether or not bookmarking is done automatically, if false you decide which chapter to bookmark"
+        "Whether or not bookmarking is done automatically, if false you decide which episode to bookmark"
     }
 
     fn values(&self) -> &'static str {
@@ -182,7 +182,7 @@ impl ConfigParam for TrackReadingWhenDownload {
     }
 
     fn comments(&self) -> &'static str {
-        "Whether or not downloading a manga counts as reading it on services like anilist"
+        "Whether or not downloading a anime counts as reading it on services like anilist"
     }
 
     fn values(&self) -> &'static str {
@@ -237,15 +237,15 @@ impl ConfigParam for TrackReadingHistory {
 }
 
 #[derive(Debug, Default)]
-struct DefaultMangaProvider;
+struct DefaultAnimeProvider;
 
-impl ConfigParam for DefaultMangaProvider {
+impl ConfigParam for DefaultAnimeProvider {
     fn name(&self) -> &'static str {
-        "default_manga_provider"
+        "default_anime_provider"
     }
 
     fn comments(&self) -> &'static str {
-        "Sets which manga provider will be used when running manga-tui, \n# you can override it by running manga-tui with the -p flag like this: manga-tui -p weebcentral"
+        "Sets which anime provider will be used when running anime-tui, \n# you can override it by running anime-tui with the -p flag like this: anime-tui -p weebcentral"
     }
 
     fn values(&self) -> &'static str {
@@ -308,7 +308,7 @@ impl TableParam for AnilistConfigTable {
     }
 
     fn comments(&self) -> &'static str {
-        "Anilist-related config, if you want `manga-tui` to read your anilist credentials from this file then place them here"
+        "Anilist-related config, if you want `anime-tui` to read your anilist credentials from this file then place them here"
     }
 
     fn parameters(&self) -> Vec<Box<dyn ConfigParam>> {
@@ -334,7 +334,7 @@ fn config_params() -> Vec<Box<dyn ConfigParam>> {
         Box::new(AutoBookmarkParam),
         Box::new(TrackReadingWhenDownload),
         Box::new(CheckNewUpdates),
-        Box::new(DefaultMangaProvider),
+        Box::new(DefaultAnimeProvider),
         Box::new(TrackReadingHistory),
     ]
 }
@@ -376,7 +376,7 @@ impl<'a> ConfigBuilder<'a> {
     }
 
     /// Creates the directory where the config file will be, so the final path looks something like
-    /// this: `~/.config/manga-tui/`
+    /// this: `~/.config/anime-tui/`
     fn create_directory_if_not_exists(&self) -> Result<(), std::io::Error> {
         if !exists!(self.base_directory) {
             create_dir_all(self.base_directory)?
@@ -384,20 +384,20 @@ impl<'a> ConfigBuilder<'a> {
         Ok(())
     }
 
-    /// Returns the path where the config file is, usually `~/.config/manga-tui/config.toml`
+    /// Returns the path where the config file is, usually `~/.config/anime-tui/config.toml`
     fn get_config_file_path(&self) -> PathBuf {
         self.base_directory.join(CONFIG_FILE_NAME).to_path_buf()
     }
 
     /// Returns the path where the config file backup should be, usually
-    /// `~/.config/manga-tui/config_backup.toml`
+    /// `~/.config/anime-tui/config_backup.toml`
     fn get_config_backup_file_path(&self) -> PathBuf {
         self.base_directory.join(CONFIG_FILE_NAME_BACKUP).to_path_buf()
     }
 
     /// Creates the config file if it does not exist and write to it with the default configuration, if it exists then return the
     /// file handle which should be updated if any config param is missing.
-    /// The resulting path for the config file will look something like: `~/.config/manga-tui/config.toml`
+    /// The resulting path for the config file will look something like: `~/.config/anime-tui/config.toml`
     fn create_file_if_not_exists(&self) -> Result<File, std::io::Error> {
         self.create_directory_if_not_exists()?;
 
@@ -528,17 +528,17 @@ pub struct AnilistConfig {
     pub credentials: Credentials,
 }
 
-/// Main configuration struct for manga-tui.
+/// Main configuration struct for anime-tui.
 ///
 /// This struct is deserialized from the config file and contains all
 /// user-configurable options.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct MangaTuiConfig {
-    /// The format to download manga in.
+pub struct AnimeTuiConfig {
+    /// The format to download anime in.
     pub download_type: DownloadType,
     /// The image quality for downloads.
     pub image_quality: ImageQuality,
-    /// Whether to automatically bookmark chapters.
+    /// Whether to automatically bookmark episodes.
     pub auto_bookmark: bool,
     /// Number of pages to prefetch around the current page.
     pub amount_pages: u8,
@@ -546,8 +546,8 @@ pub struct MangaTuiConfig {
     pub track_reading_when_download: bool,
     /// Whether to check for new updates.
     pub check_new_updates: bool,
-    /// The default manga provider.
-    pub default_manga_provider: MangaProviders,
+    /// The default anime provider.
+    pub default_anime_provider: AnimeProviders,
     /// Wether or not to use services like anilist to track reading history
     pub track_reading_history: bool,
     /// Anilist configuration.
@@ -574,7 +574,7 @@ pub enum ImageQuality {
     High,
 }
 
-impl Default for MangaTuiConfig {
+impl Default for AnimeTuiConfig {
     fn default() -> Self {
         Self {
             amount_pages: 5,
@@ -584,16 +584,16 @@ impl Default for MangaTuiConfig {
             image_quality: ImageQuality::default(),
             track_reading_when_download: false,
             track_reading_history: true,
-            default_manga_provider: MangaProviders::default(),
+            default_anime_provider: AnimeProviders::default(),
             anilist: AnilistConfig::default(),
         }
     }
 }
 
-impl MangaTuiConfig {
+impl AnimeTuiConfig {
     /// Returns a reference to the global configuration.
     pub fn get() -> &'static Self {
-        CONFIG.get_or_init(MangaTuiConfig::default)
+        CONFIG.get_or_init(AnimeTuiConfig::default)
     }
 
     /// Reads the configuration from a reader.
@@ -633,7 +633,7 @@ pub fn build_config_file() -> Result<(), Box<dyn Error>> {
 
     let mut config = config_builder.create_file_if_not_exists()?;
 
-    let config = MangaTuiConfig::read_config_file(&mut config).unwrap_or_default();
+    let config = AnimeTuiConfig::read_config_file(&mut config).unwrap_or_default();
 
     CONFIG.get_or_init(|| config);
 
@@ -645,12 +645,12 @@ pub fn get_config_directory_path() -> PathBuf {
     CONFIG_DIR_PATH.as_ref().expect("Failed to find home directory").to_path_buf()
 }
 
-pub fn read_config_file() -> Result<MangaTuiConfig, Box<dyn Error>> {
+pub fn read_config_file() -> Result<AnimeTuiConfig, Box<dyn Error>> {
     let path = CONFIG_DIR_PATH.as_ref().ok_or("No home directory was found")?.join(CONFIG_FILE_NAME);
 
     let mut config = File::open(path)?;
 
-    let config = MangaTuiConfig::read_config_file(&mut config)?;
+    let config = AnimeTuiConfig::read_config_file(&mut config)?;
 
     Ok(config)
 }
@@ -766,11 +766,11 @@ mod tests {
 
         config.write_config(&mut test_file)?;
 
-        let expected = MangaTuiConfig::default();
+        let expected = AnimeTuiConfig::default();
 
         let file_contents = String::from_utf8(test_file.into_inner())?;
 
-        assert_eq!(expected, MangaTuiConfig::from_str(&file_contents)?);
+        assert_eq!(expected, AnimeTuiConfig::from_str(&file_contents)?);
 
         Ok(())
     }
@@ -782,7 +782,7 @@ mod tests {
         let config = ConfigBuilder::with_params(vec![Box::new(AmountPagesParam), Box::new(AutoBookmarkParam)]);
 
         let existing_file_content = r#"
-        # The format of the manga downloaded
+        # The format of the anime downloaded
         # values: cbz, raw, epub, pdf
         # default: cbz
         download_type = "cbz"
@@ -837,7 +837,7 @@ mod tests {
 
     #[test]
     fn anilist_credentials_are_returned_if_not_empty() {
-        let mut config = MangaTuiConfig::default();
+        let mut config = AnimeTuiConfig::default();
 
         assert!(config.check_anilist_credentials().is_none());
 
@@ -845,7 +845,7 @@ mod tests {
 
         assert!(config.check_anilist_credentials().is_none());
 
-        let mut config = MangaTuiConfig::default();
+        let mut config = AnimeTuiConfig::default();
 
         config.anilist.credentials.access_token = "some_token".to_string();
 
@@ -890,7 +890,7 @@ param2 = ""
     //    let config = ConfigBuilder::with_table_config_params(vec![Box::new(TestTableConfigParam)]);
     //
     //    let existing_file = br#"
-    //# The format of the manga downloaded
+    //# The format of the anime downloaded
     //# values: cbz, raw, epub, pdf
     //# default: cbz
     //download_type = "cbz"

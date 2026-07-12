@@ -238,21 +238,21 @@ pub fn update_database_with_migrations(
 fn migrate_version_0_4_0(connection: &mut Connection, logger: &impl ILogger) -> rusqlite::Result<Option<MigrationTable>> {
     let queries = [
         Query::AlterTable {
-            table_name: "chapters",
+            table_name: "episodes",
             command: AlterTableCommand::Add {
                 column: "is_bookmarked",
                 data_type: "BOOLEAN NOT NULL DEFAULT false",
             },
         },
         Query::AlterTable {
-            table_name: "chapters",
+            table_name: "episodes",
             command: AlterTableCommand::Add {
                 column: "number_page_bookmarked",
                 data_type: "INT NULL",
             },
         },
         Query::AlterTable {
-            table_name: "chapters",
+            table_name: "episodes",
             command: AlterTableCommand::Add {
                 column: "translated_language",
                 data_type: "TEXT NULL",
@@ -261,7 +261,7 @@ fn migrate_version_0_4_0(connection: &mut Connection, logger: &impl ILogger) -> 
     ];
 
     let migration = Migration::new(&queries)
-        .with_name("Add columns is_bookmarked, number_page_bookmarked and translated_language to table chapters")
+        .with_name("Add columns is_bookmarked, number_page_bookmarked and translated_language to table episodes")
         .with_version("0.4.0")
         .up(connection)?;
 
@@ -278,18 +278,18 @@ fn migrate_version_0_4_0(connection: &mut Connection, logger: &impl ILogger) -> 
     Ok(migration_result)
 }
 
-/// Add column `manga_provider` to table `mangas`
+/// Add column `anime_provider` to table `animes`
 fn migrate_version_0_6_0(connection: &mut Connection, logger: &impl ILogger) -> rusqlite::Result<Option<MigrationTable>> {
     let queries = [Query::AlterTable {
-        table_name: "mangas",
+        table_name: "animes",
         command: AlterTableCommand::Add {
-            column: "manga_provider",
+            column: "anime_provider",
             data_type: "TEXT NOT NULL DEFAULT mangadex",
         },
     }];
 
     let migration = Migration::new(&queries)
-        .with_name("Add column manga_provider to table mangas")
+        .with_name("Add column anime_provider to table animes")
         .with_version("0.6.0")
         .up(connection)?;
 
@@ -317,14 +317,14 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::backend::manga_provider::{Languages, MangaProviders};
+    use crate::backend::anime_provider::{Languages, AnimeProviders};
     use crate::backend::migration::migrate_version_0_4_0;
     use crate::logger::DefaultLogger;
 
     #[test]
     fn it_makes_alter_table_add_query() {
         let query = Query::AlterTable {
-            table_name: "chapters",
+            table_name: "episodes",
             command: AlterTableCommand::Add {
                 column: "is_bookmarked",
                 data_type: "BOOLEAN NOT NULL DEFAULT false",
@@ -334,7 +334,7 @@ mod tests {
         assert_eq!(query.to_string(), "ALTER TABLE episodes ADD is_bookmarked BOOLEAN NOT NULL DEFAULT false");
 
         let query = Query::AlterTable {
-            table_name: "chapters",
+            table_name: "episodes",
             command: AlterTableCommand::Add {
                 column: "number_page_bookmarked",
                 data_type: "INT NULL",
@@ -448,10 +448,10 @@ mod tests {
 
         let migration: Migration<Up> = Migration::new_up_migration("0.1.0", &[], "add column title");
 
-        assert!(migration.column_exists("mangas", "title", &transaction)?);
-        assert!(!migration.column_exists("mangas", "description", &transaction)?);
-        assert!(!migration.column_exists("mangas", "chapters", &transaction)?);
-        assert!(migration.column_exists("mangas", "is_read", &transaction)?);
+        assert!(migration.column_exists("animes", "title", &transaction)?);
+        assert!(!migration.column_exists("animes", "description", &transaction)?);
+        assert!(!migration.column_exists("animes", "episodes", &transaction)?);
+        assert!(migration.column_exists("animes", "is_read", &transaction)?);
 
         Ok(())
     }
@@ -462,7 +462,7 @@ mod tests {
         connection.execute("CREATE TABLE animes(id PRIMARY KEY, title VARCHAR NULL)", [])?;
 
         let queries = [Query::AlterTable {
-            table_name: "mangas",
+            table_name: "animes",
             command: AlterTableCommand::Add {
                 column: "title",
                 data_type: "VARCHAR NULL",
@@ -470,7 +470,7 @@ mod tests {
         }];
 
         let should_run_this_query = Query::AlterTable {
-            table_name: "mangas",
+            table_name: "animes",
             command: AlterTableCommand::Add {
                 column: "description",
                 data_type: "VARCHAR NULL",
@@ -597,7 +597,7 @@ mod tests {
         connection.execute(MigrationTable::get_schema(), [])?;
 
         let migration = Migration::new(&[Query::AlterTable {
-            table_name: "chapters",
+            table_name: "episodes",
             command: AlterTableCommand::Add {
                 column: "is_read",
                 data_type: "VARCHAR NOT NULL DEFAULT 'no'",
@@ -618,7 +618,7 @@ mod tests {
         let mut connection = Connection::open_in_memory()?;
 
         let already_existing_migration_version = "1.0.3";
-        let already_existing_name = "Update table chapters";
+        let already_existing_name = "Update table episodes";
 
         connection.execute(MigrationTable::get_schema(), [])?;
 
@@ -628,7 +628,7 @@ mod tests {
         ])?;
 
         let migration = Migration::new(&[Query::AlterTable {
-            table_name: "chapters",
+            table_name: "episodes",
             command: AlterTableCommand::Add {
                 column: "is_read",
                 data_type: "VARCHAR NOT NULL DEFAULT 'no'",
@@ -723,22 +723,22 @@ mod tests {
             "CREATE TABLE if not exists episodes (
                 id    TEXT  PRIMARY KEY,
                 title TEXT  NOT NULL,
-                manga_id TEXT  NOT NULL,
+                anime_id TEXT  NOT NULL,
                 is_read BOOLEAN NOT NULL DEFAULT 0,
                 is_downloaded BOOLEAN NOT NULL DEFAULT 0,
-                FOREIGN KEY (manga_id) REFERENCES mangas (id)
+                FOREIGN KEY (anime_id) REFERENCES animes (id)
             )",
             (),
         )?;
 
-        let manga_id = Uuid::new_v4().to_string();
-        let chapter_id = Uuid::new_v4().to_string();
+        let anime_id = Uuid::new_v4().to_string();
+        let episode_id = Uuid::new_v4().to_string();
 
-        conn.execute("INSERT INTO animes(id, title) VALUES(?1, ?2)", [manga_id.clone(), Name().fake()])?;
-        conn.execute("INSERT INTO episodes(id, title, manga_id) VALUES(?1, ?2, ?3)", [
-            chapter_id,
+        conn.execute("INSERT INTO animes(id, title) VALUES(?1, ?2)", [anime_id.clone(), Name().fake()])?;
+        conn.execute("INSERT INTO episodes(id, title, anime_id) VALUES(?1, ?2, ?3)", [
+            episode_id,
             Name().fake(),
-            manga_id.clone(),
+            anime_id.clone(),
         ])?;
 
         let migration_result = migrate_version_0_4_0(&mut conn, &DefaultLogger)
@@ -747,15 +747,15 @@ mod tests {
 
         assert_eq!(migration_result.version, "0.4.0");
 
-        conn.execute("INSERT INTO episodes(id, title, manga_id, translated_language, is_bookmarked, number_page_bookmarked) VALUES(?1, ?2, ?3, ?4, ?5, ?6)", [
+        conn.execute("INSERT INTO episodes(id, title, anime_id, translated_language, is_bookmarked, number_page_bookmarked) VALUES(?1, ?2, ?3, ?4, ?5, ?6)", [
             Uuid::new_v4().to_string(),
             "some_title".to_string(),
-            manga_id,
+            anime_id,
             Languages::default().as_iso_code().to_string(),
             true.to_string(),
             "2".to_string(),
         ])
-        .expect("migration did not update table chapters");
+        .expect("migration did not update table episodes");
 
         let second_time = migrate_version_0_4_0(&mut conn, &DefaultLogger).expect("should not run migration twice");
 
@@ -785,23 +785,23 @@ mod tests {
             "CREATE TABLE if not exists episodes (
                 id    TEXT  PRIMARY KEY,
                 title TEXT  NOT NULL,
-                manga_id TEXT  NOT NULL,
+                anime_id TEXT  NOT NULL,
                 is_read BOOLEAN NOT NULL DEFAULT 0,
                 is_downloaded BOOLEAN NOT NULL DEFAULT 0,
-                FOREIGN KEY (manga_id) REFERENCES mangas (id)
+                FOREIGN KEY (anime_id) REFERENCES animes (id)
             )",
             (),
         )?;
 
-        let manga_id = Uuid::new_v4().to_string();
-        let chapter_id = Uuid::new_v4().to_string();
+        let anime_id = Uuid::new_v4().to_string();
+        let episode_id = Uuid::new_v4().to_string();
 
-        // Inserting mangas and chapters before the update to check if updating breaks
-        conn.execute("INSERT INTO animes(id, title) VALUES(?1, ?2)", [manga_id.clone(), Name().fake()])?;
-        conn.execute("INSERT INTO episodes(id, title, manga_id) VALUES(?1, ?2, ?3)", [
-            chapter_id,
+        // Inserting animes and episodes before the update to check if updating breaks
+        conn.execute("INSERT INTO animes(id, title) VALUES(?1, ?2)", [anime_id.clone(), Name().fake()])?;
+        conn.execute("INSERT INTO episodes(id, title, anime_id) VALUES(?1, ?2, ?3)", [
+            episode_id,
             Name().fake(),
-            manga_id.clone(),
+            anime_id.clone(),
         ])?;
 
         let migration_result = migrate_version_0_6_0(&mut conn, &DefaultLogger)?.unwrap();
@@ -809,12 +809,12 @@ mod tests {
         assert_eq!(migration_result.version, "0.6.0");
 
         // checking the column was added
-        conn.execute("INSERT INTO animes(id, title, manga_provider) VALUES(?1, ?2, ?3)", params![
+        conn.execute("INSERT INTO animes(id, title, anime_provider) VALUES(?1, ?2, ?3)", params![
             Uuid::new_v4().to_string(),
             "Some title",
-            MangaProviders::Mangadex.to_string()
+            AnimeProviders::Mangadex.to_string()
         ])
-        .expect("Migration did not add expected column `manga_provider`");
+        .expect("Migration did not add expected column `anime_provider`");
 
         // running the migration again to make sure y doesnt try to add the already existing column
         let second_time = migrate_version_0_6_0(&mut conn, &DefaultLogger).expect("should not run migration twice");
@@ -845,10 +845,10 @@ mod tests {
             "CREATE TABLE if not exists episodes (
                 id    TEXT  PRIMARY KEY,
                 title TEXT  NOT NULL,
-                manga_id TEXT  NOT NULL,
+                anime_id TEXT  NOT NULL,
                 is_read BOOLEAN NOT NULL DEFAULT 0,
                 is_downloaded BOOLEAN NOT NULL DEFAULT 0,
-                FOREIGN KEY (manga_id) REFERENCES mangas (id)
+                FOREIGN KEY (anime_id) REFERENCES animes (id)
             )",
             (),
         )?;

@@ -9,9 +9,9 @@ use ratatui_image::picker::{Picker, ProtocolType};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::task::JoinHandle;
 
-use super::manga_provider::{ChapterToRead, Manga, MangaProvider};
-use super::tracker::MangaTracker;
-use crate::view::app::{App, AppState, MangaToRead};
+use super::anime_provider::{EpisodeToRead, Anime, AnimeProvider};
+use super::tracker::AnimeTracker;
+use crate::view::app::{App, AppState, AnimeToRead};
 use crate::view::widgets::Component;
 
 pub enum Action {
@@ -24,13 +24,13 @@ pub enum Events {
     Tick,
     Key(KeyEvent),
     Mouse(MouseEvent),
-    GoToMangaPage(Manga),
-    GoBackMangaPage,
+    GoToAnimePage(Anime),
+    GoBackAnimePage,
     GoToHome,
     GoSearchPage,
     GoFeedPage,
     Error(String),
-    ReadChapter(ChapterToRead, MangaToRead),
+    ReadEpisode(EpisodeToRead, AnimeToRead),
 }
 
 #[cfg(unix)]
@@ -89,14 +89,14 @@ fn get_picker() -> Option<Picker> {
 }
 
 ///Start app's main loop
-pub async fn run_app<T: MangaProvider>(
+pub async fn run_app<T: AnimeProvider>(
     mut terminal: Terminal<impl Backend>,
     api_client: T,
-    manga_tracker: Option<impl MangaTracker>,
+    anime_tracker: Option<impl AnimeTracker>,
     filter_state: T::FiltersHandler,
     filter_widget: T::Widget,
 ) -> Result<(), Box<dyn Error>> {
-    let mut app = App::new(api_client, manga_tracker, get_picker(), filter_state, filter_widget);
+    let mut app = App::new(api_client, anime_tracker, get_picker(), filter_state, filter_widget);
 
     let tick_rate = std::time::Duration::from_millis(250);
 

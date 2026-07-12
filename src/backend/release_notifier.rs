@@ -15,7 +15,7 @@ pub struct ReleaseNotifier {
     client: Client,
 }
 
-pub static GITHUB_URL: &str = "https://api.github.com/repos/josueBarretogit/manga-tui";
+pub static GITHUB_URL: &str = "https://api.github.com/repos/josueBarretogit/anime-tui";
 
 impl ReleaseNotifier {
     pub fn new(github_url: Url) -> Self {
@@ -41,7 +41,7 @@ impl ReleaseNotifier {
 
         if response.status() != StatusCode::OK {
             return Err(format!(
-                "could not retrieve latest manga-tui version, more details about the api response : \n {response:#?} "
+                "could not retrieve latest anime-tui version, more details about the api response : \n {response:#?} "
             )
             .into());
         }
@@ -65,7 +65,7 @@ impl ReleaseNotifier {
         let current_version = format!("v{}", env!("CARGO_PKG_VERSION"));
 
         if self.new_version(&latest_release, &current_version) {
-            let github_url = format!("https://github.com/josueBarretogit/manga-tui/releases/tag/{latest_release}");
+            let github_url = format!("https://github.com/josueBarretogit/anime-tui/releases/tag/{latest_release}");
             logger.inform(format!("There is a new version : {latest_release} to update go to the releases page: {github_url} "));
             tokio::time::sleep(Duration::from_secs(2)).await;
         } else {

@@ -10,13 +10,13 @@ use std::time::Duration;
 
 use backend::cache::Cacher;
 use backend::cache::in_memory::InMemoryCache;
-use backend::manga_provider::MangaProviders;
-use backend::manga_provider::mangadex::filter_widget::MangadexFilterWidget;
-use backend::manga_provider::mangadex::filters::filter_provider::MangadexFilterProvider;
-use backend::manga_provider::mangadex::{API_URL_BASE, COVER_IMG_URL_BASE, MangadexClient};
-use backend::manga_provider::weebcentral::filter_state::{WeebcentralFilterState, WeebcentralFiltersProvider};
-use backend::manga_provider::weebcentral::filter_widget::WeebcentralFilterWidget;
-use backend::manga_provider::weebcentral::{WEEBCENTRAL_BASE_URL, WeebcentralProvider};
+use backend::anime_provider::AnimeProviders;
+use backend::anime_provider::mangadex::filter_widget::MangadexFilterWidget;
+use backend::anime_provider::mangadex::filters::filter_provider::MangadexFilterProvider;
+use backend::anime_provider::mangadex::{API_URL_BASE, COVER_IMG_URL_BASE, MangadexClient};
+use backend::anime_provider::weebcentral::filter_state::{WeebcentralFilterState, WeebcentralFiltersProvider};
+use backend::anime_provider::weebcentral::filter_widget::WeebcentralFilterWidget;
+use backend::anime_provider::weebcentral::{WEEBCENTRAL_BASE_URL, WeebcentralProvider};
 use backend::release_notifier::{GITHUB_URL, ReleaseNotifier};
 use backend::secrets::keyring::KeyringStorage;
 use backend::tracker::anilist::{Anilist, BASE_ANILIST_API_URL};
@@ -33,11 +33,11 @@ use self::backend::database::Database;
 use self::backend::migration::update_database_with_migrations;
 use self::backend::tui::run_app;
 use self::cli::CliArgs;
-use self::config::MangaTuiConfig;
-use crate::backend::manga_provider::mangadex::get_cached_filters;
-use crate::backend::manga_provider::mangapill::MangaPillProvider;
-use crate::backend::manga_provider::mangapill::filter_state::MangaPillFiltersProvider;
-use crate::backend::manga_provider::mangapill::filter_widget::MangaPillFilterWidget;
+use self::config::AnimeTuiConfig;
+use crate::backend::anime_provider::mangadex::get_cached_filters;
+use crate::backend::anime_provider::mangapill::AnimePillProvider;
+use crate::backend::anime_provider::mangapill::filter_state::AnimePillFiltersProvider;
+use crate::backend::anime_provider::mangapill::filter_widget::AnimePillFilterWidget;
 
 mod backend;
 mod cli;
@@ -62,7 +62,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Err(e) => {
             logger.error(
             format!(
-            "Data directory could not be created, this is where your manga history and manga downloads is stored
+            "Data directory could not be created, this is where your anime history and anime downloads is stored
              \n this could be for many reasons such as the application not having enough permissions
             \n Try setting the environment variable `ANIME_TUI_DATA_DIR` to some path pointing to a directory, example: /home/user/somedirectory 
             \n Error details : {e}"
@@ -74,11 +74,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let cli_args = CliArgs::parse();
 
-    let manga_provider_cli = cli_args.manga_provider;
+    let anime_provider_cli = cli_args.anime_provider;
 
     cli_args.proccess_args().await?;
 
-    let config = MangaTuiConfig::get();
+    let config = AnimeTuiConfig::get();
 
     if config.check_new_updates {
         let notifier = ReleaseNotifier::new(GITHUB_URL.parse().unwrap());
@@ -128,10 +128,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let cache_provider: Arc<dyn Cacher> = InMemoryCache::init(8);
 
-    let provider = if let Some(pro) = manga_provider_cli { pro } else { config.default_manga_provider };
+    let provider = if let Some(pro) = anime_provider_cli { pro } else { config.default_anime_provider };
 
     match provider {
-        MangaProviders::Mangadex => {
+        AnimeProviders::Mangadex => {
             let mangadex_client =
                 MangadexClient::new(API_URL_BASE.parse().unwrap(), COVER_IMG_URL_BASE.parse().unwrap(), cache_provider)
                     .with_image_quality(config.image_quality);
@@ -162,8 +162,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             )
             .await?;
         },
-        MangaProviders::Weebcentral => {
-            logger.inform("Using Weeb central as manga provider");
+        AnimeProviders::Weebcentral => {
+            logger.inform("Using Weeb central as anime provider");
             tokio::time::sleep(Duration::from_secs(1)).await;
             run_app(
                 ratatui::init(),
@@ -174,15 +174,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             )
             .await?;
         },
-        MangaProviders::Mangapill => {
-            logger.inform("Using MangaPill as manga provider");
+        AnimeProviders::Mangapill => {
+            logger.inform("Using AnimePill as anime provider");
             tokio::time::sleep(Duration::from_secs(1)).await;
             run_app(
                 ratatui::init(),
-                MangaPillProvider::init(cache_provider),
+                AnimePillProvider::init(cache_provider),
                 anilist_client,
-                MangaPillFiltersProvider::new(backend::manga_provider::mangapill::filter_state::MangaPillFilterState::default()),
-                MangaPillFilterWidget::new(),
+                AnimePillFiltersProvider::new(backend::anime_provider::mangapill::filter_state::AnimePillFilterState::default()),
+                AnimePillFilterWidget::new(),
             )
             .await?;
         },

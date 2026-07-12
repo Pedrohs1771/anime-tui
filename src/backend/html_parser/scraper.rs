@@ -192,15 +192,15 @@ mod tests {
         <div>
             <article>
                 <div>
-                    <img src="https://cdn.readdetectiveconan.com/file/mangap/7710/10001000/10.jpeg" />
+                    <img src="https://cdn.readdetectiveconan.com/file/animep/7710/10001000/10.jpeg" />
                 <div>
             </article>
         </div>
         "#;
 
-        let expected = "https://cdn.readdetectiveconan.com/file/mangap/7710/10001000/10.jpeg";
+        let expected = "https://cdn.readdetectiveconan.com/file/animep/7710/10001000/10.jpeg";
 
-        let img = r#"<img src="https://cdn.readdetectiveconan.com/file/mangap/7710/10001000/10.jpeg" alt="some_alt"/>"#;
+        let img = r#"<img src="https://cdn.readdetectiveconan.com/file/animep/7710/10001000/10.jpeg" alt="some_alt"/>"#;
 
         let scraper = Scraper::new(HtmlElement::new(example));
 
@@ -277,18 +277,18 @@ mod tests {
 
         let example2 = r#"
                     <div>
-                        <a href="/chapters/8834-10007000/haikyo-no-meshi-chapter-7" class="relative block">
+                        <a href="/episodes/8834-10007000/haikyo-no-meshi-episode-7" class="relative block">
                             <figure class="w-full h-40 overflow-hidden bg-card rounded-md">
                                 <img data-src="https://cdn.readdetectiveconan.com/file/mangapill/i/8834.jpeg"
-                                    alt="Haikyo no Meshi Chapter 7"
+                                    alt="Haikyo no Meshi Episode 7"
                                     class="text-transparent lazy object-cover w-full h-full" />
                             </figure>
                         </a>
                         <div class="px-1">
-                            <a href="/chapters/8834-10007000/haikyo-no-meshi-chapter-7">
+                            <a href="/episodes/8834-10007000/haikyo-no-meshi-episode-7">
                                 <div class="mt-3 text-lg font-black leading-tight">#7</div>
                             </a>
-                            <a href="/manga/8834/haikyo-no-meshi" class="mt-1.5 leading-tight text-secondary">
+                            <a href="/anime/8834/haikyo-no-meshi" class="mt-1.5 leading-tight text-secondary">
                                 <div class="line-clamp-2 text-sm font-bold">Haikyo no Meshi</div>
                                 <div class="line-clamp-2 text-xs mt-1">The Common Bread,Meals in the Ruins</div>
                             </a>
@@ -301,7 +301,7 @@ mod tests {
         "#;
 
         let expected = HtmlElement::new(
-            r#"<a class="mt-1.5 leading-tight text-secondary" href="/manga/8834/haikyo-no-meshi">
+            r#"<a class="mt-1.5 leading-tight text-secondary" href="/anime/8834/haikyo-no-meshi">
                                 <div class="line-clamp-2 text-sm font-bold">Haikyo no Meshi</div>
                                 <div class="line-clamp-2 text-xs mt-1">The Common Bread,Meals in the Ruins</div>
                             </a>"#,

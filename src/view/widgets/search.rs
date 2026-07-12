@@ -7,28 +7,28 @@ use ratatui_image::Image;
 use throbber_widgets_tui::{Throbber, ThrobberState};
 use tui_widget_list::PreRender;
 
-use crate::backend::manga_provider::{Genres, MangaStatus, SearchManga};
+use crate::backend::anime_provider::{Genres, AnimeStatus, SearchAnime};
 use crate::common::ImageState;
 use crate::global::CURRENT_LIST_ITEM_STYLE;
 
-pub struct MangaPreview<'a> {
+pub struct AnimePreview<'a> {
     id: &'a str,
     title: &'a str,
     description: &'a str,
     genres: &'a Vec<Genres>,
-    status: Option<MangaStatus>,
+    status: Option<AnimeStatus>,
     can_display_images: bool,
     loader_state: ThrobberState,
 }
 
 #[allow(clippy::too_many_arguments)]
-impl<'a> MangaPreview<'a> {
+impl<'a> AnimePreview<'a> {
     pub fn new(
         id: &'a str,
         title: &'a str,
         description: &'a str,
         genres: &'a Vec<Genres>,
-        status: Option<MangaStatus>,
+        status: Option<AnimeStatus>,
         can_display_images: bool,
         loader_state: ThrobberState,
     ) -> Self {
@@ -111,7 +111,7 @@ impl<'a> MangaPreview<'a> {
     }
 }
 
-impl<'a> StatefulWidget for MangaPreview<'a> {
+impl<'a> StatefulWidget for AnimePreview<'a> {
     type State = ImageState;
 
     fn render(mut self, area: Rect, buf: &mut Buffer, state: &mut Self::State) {
@@ -124,24 +124,24 @@ impl<'a> StatefulWidget for MangaPreview<'a> {
 }
 
 #[derive(Default, Clone, Debug, PartialEq)]
-pub struct MangaItem {
-    pub manga: SearchManga,
+pub struct AnimeItem {
+    pub anime: SearchAnime,
     pub style: Style,
 }
 
-impl Widget for MangaItem {
+impl Widget for AnimeItem {
     fn render(self, area: Rect, buf: &mut Buffer)
     where
         Self: Sized,
     {
-        Paragraph::new(self.manga.title)
+        Paragraph::new(self.anime.title)
             .wrap(Wrap { trim: true })
             .style(self.style)
             .render(area, buf);
     }
 }
 
-impl PreRender for MangaItem {
+impl PreRender for AnimeItem {
     fn pre_render(&mut self, context: &tui_widget_list::PreRenderContext) -> u16 {
         if context.is_selected {
             self.style = *CURRENT_LIST_ITEM_STYLE;
@@ -151,43 +151,43 @@ impl PreRender for MangaItem {
     }
 }
 
-impl From<SearchManga> for MangaItem {
-    fn from(value: SearchManga) -> Self {
+impl From<SearchAnime> for AnimeItem {
+    fn from(value: SearchAnime) -> Self {
         Self::new(value)
     }
 }
 
-impl MangaItem {
-    pub fn new(manga: SearchManga) -> Self {
+impl AnimeItem {
+    pub fn new(anime: SearchAnime) -> Self {
         Self {
-            manga,
+            anime,
             style: Style::default(),
         }
     }
 }
 
 #[derive(Debug, Default, Clone)]
-pub struct ListMangasFoundWidget {
-    pub mangas: Vec<MangaItem>,
+pub struct ListAnimesFoundWidget {
+    pub animes: Vec<AnimeItem>,
 }
 
-impl ListMangasFoundWidget {
-    pub fn from_response(search_response: Vec<SearchManga>) -> Self {
-        let mut mangas: Vec<MangaItem> = vec![];
+impl ListAnimesFoundWidget {
+    pub fn from_response(search_response: Vec<SearchAnime>) -> Self {
+        let mut animes: Vec<AnimeItem> = vec![];
 
-        for manga in search_response {
-            mangas.push(MangaItem::from(manga));
+        for anime in search_response {
+            animes.push(AnimeItem::from(anime));
         }
 
-        Self { mangas }
+        Self { animes }
     }
 }
 
-impl StatefulWidgetRef for ListMangasFoundWidget {
+impl StatefulWidgetRef for ListAnimesFoundWidget {
     type State = tui_widget_list::ListState;
 
     fn render_ref(&self, area: Rect, buf: &mut Buffer, state: &mut Self::State) {
-        let list = tui_widget_list::List::new(self.mangas.clone());
+        let list = tui_widget_list::List::new(self.animes.clone());
         StatefulWidget::render(list, area, buf, state);
     }
 }

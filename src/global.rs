@@ -4,7 +4,7 @@ use once_cell::sync::{Lazy, OnceCell};
 use rand::Rng;
 use ratatui::style::{Style, Stylize};
 
-use crate::backend::manga_provider::Languages;
+use crate::backend::anime_provider::Languages;
 
 pub static PREFERRED_LANGUAGE: OnceCell<Languages> = OnceCell::new();
 
@@ -48,21 +48,21 @@ pub fn get_random_user_agent() -> &'static str {
 pub mod test_utils {
     use std::error::Error;
 
-    use crate::backend::tracker::{MangaTracker, PlanToReadArgs};
+    use crate::backend::tracker::{AnimeTracker, PlanToReadArgs};
     use crate::global::get_random_user_agent;
 
-    /// NOTE: this should be under `manga_tracker`
+    /// NOTE: this should be under `anime_tracker`
     #[derive(Debug, Clone)]
     pub struct TrackerTest {
         pub should_fail: bool,
-        pub title_manga_tracked: Option<String>,
+        pub title_anime_tracked: Option<String>,
         pub error_message: Option<String>,
     }
 
     impl TrackerTest {
         pub fn new() -> Self {
             Self {
-                title_manga_tracked: None,
+                title_anime_tracked: None,
                 should_fail: false,
                 error_message: None,
             }
@@ -71,7 +71,7 @@ pub mod test_utils {
         pub fn failing() -> Self {
             Self {
                 should_fail: true,
-                title_manga_tracked: None,
+                title_anime_tracked: None,
                 error_message: None,
             }
         }
@@ -79,26 +79,26 @@ pub mod test_utils {
         pub fn failing_with_error_message(error_message: &str) -> Self {
             Self {
                 should_fail: true,
-                title_manga_tracked: None,
+                title_anime_tracked: None,
                 error_message: Some(error_message.to_string()),
             }
         }
     }
 
-    impl MangaTracker for TrackerTest {
-        async fn search_manga_by_title(
+    impl AnimeTracker for TrackerTest {
+        async fn search_anime_by_title(
             &self,
             _title: anime_tui::SearchTerm,
-        ) -> Result<Option<crate::backend::tracker::MangaToTrack>, Box<dyn std::error::Error>> {
+        ) -> Result<Option<crate::backend::tracker::AnimeToTrack>, Box<dyn std::error::Error>> {
             if self.should_fail {
                 return Err(self.error_message.clone().unwrap_or("".to_string()).into());
             }
             Ok(None)
         }
 
-        async fn mark_manga_as_read_with_chapter_count(
+        async fn mark_anime_as_read_with_episode_count(
             &self,
-            _manga: crate::backend::tracker::MarkAsRead<'_>,
+            _anime: crate::backend::tracker::MarkAsRead<'_>,
         ) -> Result<(), Box<dyn Error>> {
             if self.should_fail {
                 return Err(self.error_message.clone().unwrap_or("".to_string()).into());
@@ -106,7 +106,7 @@ pub mod test_utils {
             Ok(())
         }
 
-        async fn mark_manga_as_plan_to_read(&self, _manga_to_plan_to_read: PlanToReadArgs<'_>) -> Result<(), Box<dyn Error>> {
+        async fn mark_anime_as_plan_to_read(&self, _anime_to_plan_to_read: PlanToReadArgs<'_>) -> Result<(), Box<dyn Error>> {
             if self.should_fail {
                 return Err(self.error_message.clone().unwrap_or("".to_string()).into());
             }

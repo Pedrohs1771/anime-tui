@@ -11,11 +11,11 @@ use strum_macros::Display;
 
 use crate::backend::APP_DATA_DIR;
 use crate::backend::error_log::write_to_error_log;
-use crate::backend::manga_provider::{Languages, MangaProviders};
+use crate::backend::anime_provider::{Languages, AnimeProviders};
 use crate::backend::secrets::SecretStorage;
 use crate::backend::secrets::keyring::KeyringStorage;
 use crate::backend::tracker::anilist::{self, BASE_ANILIST_API_URL};
-use crate::config::{MangaTuiConfig, get_config_directory_path, read_config_file};
+use crate::config::{AnimeTuiConfig, get_config_directory_path, read_config_file};
 use crate::global::PREFERRED_LANGUAGE;
 use crate::logger::{ILogger, Logger};
 
@@ -59,7 +59,7 @@ pub struct CliArgs {
     #[arg(short, long)]
     pub config_dir: bool,
     #[arg(short = 'p', long = "provider")]
-    pub manga_provider: Option<MangaProviders>,
+    pub anime_provider: Option<AnimeProviders>,
 }
 
 pub struct AnilistCredentialsProvided<'a> {
@@ -119,7 +119,7 @@ impl CliArgs {
             config_dir: false,
             command: None,
             data_dir: false,
-            manga_provider: Some(MangaProviders::default()),
+            anime_provider: Some(AnimeProviders::default()),
         }
     }
 
@@ -185,7 +185,7 @@ impl CliArgs {
         token_checker.verify_token(token).await
     }
 
-    async fn check_anilist_status(&self, logger: &impl ILogger, config: MangaTuiConfig) -> Result<(), Box<dyn Error>> {
+    async fn check_anilist_status(&self, logger: &impl ILogger, config: AnimeTuiConfig) -> Result<(), Box<dyn Error>> {
         let storage = KeyringStorage::new();
         logger.inform("Checking client id and access token are stored");
 
@@ -195,7 +195,7 @@ impl CliArgs {
 
         if credentials_are_stored.is_none() {
             logger.warn(
-                "The client id or the access token are empty, run `manga-tui anilist init` to store your anilist credentials \n or you can store your credentials in your config file",
+                "The client id or the access token are empty, run `anime-tui anilist init` to store your anilist credentials \n or you can store your credentials in your config file",
             );
             exit(0)
         }
@@ -213,7 +213,7 @@ impl CliArgs {
         if access_token_is_valid {
             logger.inform("Everything is setup correctly :D");
         } else {
-            logger.error("The anilist access token is not valid, please run `manga-tui anilist init` to set a new one \n or you can store your credentials in your config file".into());
+            logger.error("The anilist access token is not valid, please run `anime-tui anilist init` to set a new one \n or you can store your credentials in your config file".into());
             exit(0)
         }
 

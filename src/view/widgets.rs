@@ -13,7 +13,7 @@ use crate::utils::centered_rect;
 
 pub mod feed;
 pub mod home;
-pub mod manga;
+pub mod anime;
 pub mod reader;
 pub mod search;
 
