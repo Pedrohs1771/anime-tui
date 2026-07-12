@@ -253,7 +253,7 @@ impl ConfigParam for DefaultAnimeProvider {
     }
 
     fn defaults(&self) -> &'static str {
-        r#""mangadex""#
+        r#""fixture""#
     }
 }
 

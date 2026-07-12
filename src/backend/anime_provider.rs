@@ -1097,7 +1097,7 @@ pub mod mock {
 
     impl ProviderIdentity for MockAnimePageProvider {
         fn name(&self) -> AnimeProviders {
-            AnimeProviders::Mangadex
+            AnimeProviders::Fixture
         }
     }
 
@@ -1259,17 +1259,17 @@ mod tests {
 
     #[test]
     fn sorted_installments_searches_next_installment() {
-        let installment_to_search: Installments = Installments {
+        let installment_to_search: Installments = Installments { kind: InstallmentKind::TvSeason,
             installment: "2".to_string(),
             episodes: SortedEpisodes::new(vec![EpisodeReader::default()]),
         };
 
-        let other: Installments = Installments {
+        let other: Installments = Installments { kind: InstallmentKind::TvSeason,
             installment: "1".to_string(),
             episodes: SortedEpisodes::new(vec![EpisodeReader::default()]),
         };
 
-        let no_installment: Installments = Installments {
+        let no_installment: Installments = Installments { kind: InstallmentKind::TvSeason,
             installment: "none".to_string(),
             episodes: SortedEpisodes::new(vec![EpisodeReader::default()]),
         };
@@ -1287,12 +1287,12 @@ mod tests {
 
     #[test]
     fn sorted_installments_searches_previous_installment() {
-        let installment_to_search: Installments = Installments {
+        let installment_to_search: Installments = Installments { kind: InstallmentKind::TvSeason,
             installment: "1".to_string(),
             episodes: SortedEpisodes::new(vec![EpisodeReader::default()]),
         };
 
-        let other: Installments = Installments {
+        let other: Installments = Installments { kind: InstallmentKind::TvSeason,
             installment: "3".to_string(),
             episodes: SortedEpisodes::new(vec![EpisodeReader::default()]),
         };
@@ -1327,7 +1327,7 @@ mod tests {
 
         list_of_episodes.push(episode_to_search.clone());
 
-        list_of_installments.push(Installments {
+        list_of_installments.push(Installments { kind: InstallmentKind::TvSeason,
             installment: "1".to_string(),
             episodes: SortedEpisodes::new(list_of_episodes),
         });
@@ -1364,7 +1364,7 @@ mod tests {
             installment: "1".to_string(),
         });
 
-        list_of_installments.push(Installments {
+        list_of_installments.push(Installments { kind: InstallmentKind::TvSeason,
             installment: "1".to_string(),
             episodes: SortedEpisodes::new(list_of_episodes),
         });
@@ -1397,12 +1397,12 @@ mod tests {
             installment: "1".to_string(),
         });
 
-        list_of_installments.push(Installments {
+        list_of_installments.push(Installments { kind: InstallmentKind::TvSeason,
             installment: "1".to_string(),
             episodes: SortedEpisodes::new(list_of_episodes),
         });
 
-        list_of_installments.push(Installments {
+        list_of_installments.push(Installments { kind: InstallmentKind::TvSeason,
             installment: "2".to_string(),
             episodes: SortedEpisodes::new(vec![episode_to_search.clone()]),
         });
@@ -1437,7 +1437,7 @@ mod tests {
 
         list_of_episodes.push(episode_to_search.clone());
 
-        list_of_installments.push(Installments {
+        list_of_installments.push(Installments { kind: InstallmentKind::TvSeason,
             installment: "1".to_string(),
             episodes: SortedEpisodes::new(list_of_episodes),
         });
@@ -1489,12 +1489,12 @@ mod tests {
             ..Default::default()
         });
 
-        list_of_installments.push(Installments {
+        list_of_installments.push(Installments { kind: InstallmentKind::TvSeason,
             installment: "1".to_string(),
             episodes: SortedEpisodes::new(vec![episode_to_search_1.clone(), episode_to_search_2.clone()]),
         });
 
-        list_of_installments.push(Installments {
+        list_of_installments.push(Installments { kind: InstallmentKind::TvSeason,
             installment: "2".to_string(),
             episodes: SortedEpisodes::new(list_of_episodes),
         });

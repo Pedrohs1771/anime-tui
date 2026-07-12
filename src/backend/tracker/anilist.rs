@@ -70,15 +70,13 @@ impl<'a> GraphqlBody for GetAnimeByTitleQuery<'a> {
 pub struct MarkAnimeAsReadQuery {
     id: u32,
     episode_count: u32,
-    installment_number: u32,
 }
 
 impl MarkAnimeAsReadQuery {
-    fn new(id: u32, episode_count: u32, installment_number: u32) -> Self {
+    fn new(id: u32, episode_count: u32) -> Self {
         Self {
             id,
             episode_count,
-            installment_number,
         }
     }
 }
@@ -86,8 +84,8 @@ impl MarkAnimeAsReadQuery {
 impl GraphqlBody for MarkAnimeAsReadQuery {
     fn query(&self) -> &'static str {
         r#"
-                mutation ($id: Int, $progress: Int, $progressInstallments : Int) {
-                  SaveMediaListEntry(mediaId: $id, progress: $progress, progressInstallments : $progressInstallments, status: CURRENT) {
+                mutation ($id: Int, $progress: Int) {
+                  SaveMediaListEntry(mediaId: $id, progress: $progress, status: CURRENT) {
                     id
                   }
                 }
@@ -97,8 +95,7 @@ impl GraphqlBody for MarkAnimeAsReadQuery {
     fn variables(&self) -> serde_json::Value {
         json!({
             "id" : self.id,
-            "progress" : self.episode_count,
-            "progressInstallments" : self.installment_number
+            "progress" : self.episode_count
         })
     }
 }
@@ -317,7 +314,7 @@ impl AnimeTracker for Anilist {
 
     async fn mark_anime_as_read_with_episode_count(&self, anime: MarkAsRead<'_>) -> Result<(), Box<dyn Error>> {
         let query =
-            MarkAnimeAsReadQuery::new(anime.id.parse().unwrap_or(0), anime.episode_number, anime.installment_number.unwrap_or(0));
+            MarkAnimeAsReadQuery::new(anime.id.parse().unwrap_or(0), anime.episode_number);
 
         let response = self
             .client
@@ -498,21 +495,20 @@ mod tests {
     fn mark_as_read_query_is_built_as_expected() {
         let expected = json!({
             "query" : r#"
-                mutation ($id: Int, $progress: Int, $progressInstallments : Int) {
-                  SaveMediaListEntry(mediaId: $id, progress: $progress, progressInstallments : $progressInstallments, status: CURRENT) {
+                mutation ($id: Int, $progress: Int) {
+                  SaveMediaListEntry(mediaId: $id, progress: $progress, status: CURRENT) {
                     id
                   }
                 }
             "#,
             "variables" : {
                  "id" : 123,
-                  "progress" : 2,
-                  "progressInstallments" : 1
+                  "progress" : 2
 
             }
         });
 
-        let mark_as_read_query = MarkAnimeAsReadQuery::new(123, 2, 1);
+        let mark_as_read_query = MarkAnimeAsReadQuery::new(123, 2);
 
         let as_json = mark_as_read_query.into_json();
 
@@ -605,7 +601,7 @@ mod tests {
         let episode = 10;
         let installment_number = 1;
 
-        let expected_body_sent = MarkAnimeAsReadQuery::new(anime_id, episode, installment_number).into_json();
+        let expected_body_sent = MarkAnimeAsReadQuery::new(anime_id, episode).into_json();
 
         let request = server
             .mock_async(|when, then| {

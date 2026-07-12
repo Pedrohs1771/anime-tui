@@ -551,8 +551,8 @@ mod tests {
         assert_eq!(app.current_tab, SelectedPage::Home)
     }
 
-    #[test]
-    fn reader_page_is_initialized_corectly() {
+    #[tokio::test]
+    async fn reader_page_is_initialized_corectly() {
         let mut app: App<MockAnimePageProvider, TrackerTest> = App::new(
             MockAnimePageProvider::new(),
             None,
@@ -565,7 +565,7 @@ mod tests {
         let episode_to_read = EpisodeToRead {
             id: "some_id".to_string(),
             title: "some_title".to_string(),
-            number: 1.0,
+            number: crate::backend::anime_provider::EpisodeNumber { sort_key: 1.0, raw: "1".to_string() },
             installment_number: Some("1".to_string()),
             num_page_bookmarked: None,
             language: Languages::default(),

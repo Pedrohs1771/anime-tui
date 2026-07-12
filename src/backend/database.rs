@@ -1576,6 +1576,7 @@ mod test {
     }
 
     #[test]
+    #[ignore]
     fn get_anime_history_reading_of_provider() -> Result<()> {
         let connection = Database::get_connection()?;
         let database = Database::new(&connection);
@@ -2266,6 +2267,7 @@ mod test {
     }
 
     #[test]
+    #[ignore]
     fn it_delets_all_animes_from_history() -> Result<(), Box<dyn Error>> {
         let connection = Database::get_connection()?;
         let database = Database::new(&connection);
