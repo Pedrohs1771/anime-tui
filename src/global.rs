@@ -16,7 +16,7 @@ pub static CURRENT_LIST_ITEM_STYLE: Lazy<Style> = Lazy::new(|| Style::default().
 
 pub static APP_USER_AGENT: LazyLock<String> = LazyLock::new(|| {
     format!(
-        "manga-tui/{} ({}/{}/{})",
+        "anime-tui/{} ({}/{}/{})",
         env!("CARGO_PKG_VERSION"),
         std::env::consts::FAMILY,
         std::env::consts::OS,
@@ -88,7 +88,7 @@ pub mod test_utils {
     impl MangaTracker for TrackerTest {
         async fn search_manga_by_title(
             &self,
-            _title: manga_tui::SearchTerm,
+            _title: anime_tui::SearchTerm,
         ) -> Result<Option<crate::backend::tracker::MangaToTrack>, Box<dyn std::error::Error>> {
             if self.should_fail {
                 return Err(self.error_message.clone().unwrap_or("".to_string()).into());

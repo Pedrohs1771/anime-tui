@@ -59,7 +59,7 @@
 //! })?;
 //! ```
 use chrono::Utc;
-use manga_tui::SearchTerm;
+use anime_tui::SearchTerm;
 use rusqlite::types::ToSqlOutput;
 use rusqlite::{Connection, OptionalExtension, ToSql, params};
 use strum_macros::{Display, EnumIter};
@@ -829,7 +829,7 @@ impl<'a> Database<'a> {
     ///
     /// ```rust
     /// # use crate::backend::database::{GetHistoryArgs, MangaHistoryType};
-    /// # use manga_tui::SearchTerm;
+    /// # use anime_tui::SearchTerm;
     /// let history = db.get_history(GetHistoryArgs {
     ///     hist_type: MangaHistoryType::ReadingHistory,
     ///     page: 1,

@@ -7,7 +7,7 @@ use std::error::Error;
 use std::time::Duration;
 
 use http::{HeaderMap, HeaderValue};
-use manga_tui::SearchTerm;
+use anime_tui::SearchTerm;
 use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE};
 use reqwest::{Body, Client, StatusCode, Url};
 use serde::{Deserialize, Serialize};

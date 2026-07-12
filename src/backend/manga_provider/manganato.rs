@@ -8,7 +8,7 @@ use filter_state::{ManganatoFilterState, ManganatoFiltersProvider};
 use filter_widget::ManganatoFilterWidget;
 use http::header::{ACCEPT, ACCEPT_ENCODING, ACCEPT_LANGUAGE, CACHE_CONTROL, CONNECTION, REFERER};
 use http::{HeaderMap, HeaderValue, StatusCode};
-use manga_tui::SearchTerm;
+use anime_tui::SearchTerm;
 use reqwest::cookie::Jar;
 use reqwest::{Client, Url};
 use response::{

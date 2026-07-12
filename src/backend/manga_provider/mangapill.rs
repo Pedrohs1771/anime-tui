@@ -39,7 +39,7 @@ use std::time::Duration;
 
 use http::header::{ACCEPT, ACCEPT_ENCODING, ACCEPT_LANGUAGE, CACHE_CONTROL, CONNECTION, HOST, REFERER};
 use http::{HeaderMap, HeaderValue, StatusCode};
-use manga_tui::SearchTerm;
+use anime_tui::SearchTerm;
 use reqwest::{Client, Url};
 use response::{LatestMangas, PopularMangasMangaPill};
 

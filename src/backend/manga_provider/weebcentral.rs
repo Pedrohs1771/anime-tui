@@ -6,7 +6,7 @@ use filter_state::{WeebcentralFilterState, WeebcentralFiltersProvider};
 use filter_widget::WeebcentralFilterWidget;
 use http::header::{ACCEPT, ACCEPT_ENCODING, ACCEPT_LANGUAGE, CACHE_CONTROL, CONNECTION, HOST, REFERER};
 use http::{HeaderMap, HeaderValue, StatusCode};
-use manga_tui::SearchTerm;
+use anime_tui::SearchTerm;
 use reqwest::{Client, Url};
 use response::{
     ChapterPageData, ChapterPagesLinks, LatestMangas, MangaPageData, PopularMangasWeebCentral, SearchPageMangas,

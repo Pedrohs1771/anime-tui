@@ -2,7 +2,7 @@ use std::fmt::Debug;
 use std::marker::PhantomData;
 
 use crossterm::event::{KeyCode, KeyEvent};
-use manga_tui::SearchTerm;
+use anime_tui::SearchTerm;
 use ratatui::style::Stylize;
 use ratatui::text::Span;
 use ratatui::widgets::*;

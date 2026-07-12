@@ -7,7 +7,7 @@ use std::io::Cursor;
 use bytes::Bytes;
 use chrono::NaiveDate;
 use image::{DynamicImage, GenericImageView, ImageReader};
-use manga_tui::{SearchTerm, SortedVec};
+use anime_tui::{SearchTerm, SortedVec};
 use mangadex::filters::filter_provider::FilterListItem;
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::Span;

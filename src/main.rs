@@ -64,7 +64,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             format!(
             "Data directory could not be created, this is where your manga history and manga downloads is stored
              \n this could be for many reasons such as the application not having enough permissions
-            \n Try setting the environment variable `MANGA_TUI_DATA_DIR` to some path pointing to a directory, example: /home/user/somedirectory 
+            \n Try setting the environment variable `ANIME_TUI_DATA_DIR` to some path pointing to a directory, example: /home/user/somedirectory 
             \n Error details : {e}"
         ).into()
             );

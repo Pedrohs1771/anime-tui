@@ -225,7 +225,7 @@ mod tests {
     //
     //use fake::faker::name::en::Name;
     //use fake::Fake;
-    //use manga_tui::exists;
+    //use anime_tui::exists;
     //use pretty_assertions::assert_eq;
     //use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
     //use uuid::Uuid;

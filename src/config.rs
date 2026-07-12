@@ -11,7 +11,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-use manga_tui::exists;
+use anime_tui::exists;
 use once_cell::sync::OnceCell;
 use serde::{Deserialize, Serialize};
 use strum_macros::{Display, EnumIter};
@@ -27,7 +27,7 @@ static CONFIG_FILE_NAME_BACKUP: &str = "config_backup.toml";
 static CONFIG: OnceCell<MangaTuiConfig> = OnceCell::new();
 
 static CONFIG_DIR_PATH: LazyLock<Option<PathBuf>> = LazyLock::new(|| {
-    directories::ProjectDirs::from("", "", "manga-tui").map(|project_dirs| project_dirs.config_dir().to_path_buf())
+    directories::ProjectDirs::from("", "", "anime-tui").map(|project_dirs| project_dirs.config_dir().to_path_buf())
 });
 
 /// Trait for a single configuration parameter.

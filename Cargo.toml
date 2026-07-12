@@ -1,12 +1,12 @@
 [package]
-name = "manga-tui"
+name = "anime-tui"
 version = "0.10.0"
 edition = "2024"
 authors = ["Josue <josuebarretogit@gmail.com>"]
 readme = "README.md"
 homepage = "https://github.com/josueBarretogit/manga-tui"
 repository = "https://github.com/josueBarretogit/manga-tui"
-description = "Terminal-based manga reader and downloader with image rendering support"
+description = "Terminal-based anime player and tracker"
 keywords = ["cli", "command-line", "terminal", "tui" ]
 categories = ["command-line-interface"]
 license = "MIT"

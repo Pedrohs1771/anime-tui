@@ -1,7 +1,7 @@
 use std::fs::{create_dir, create_dir_all};
 use std::path::{Path, PathBuf};
 
-use manga_tui::exists;
+use anime_tui::exists;
 use once_cell::sync::Lazy;
 use strum::IntoEnumIterator;
 use strum_macros::{Display, EnumIter};
@@ -32,7 +32,7 @@ pub enum AppDirectories {
     History,
 }
 
-static ERROR_LOGS_FILE: &str = "manga-tui-error-logs.txt";
+static ERROR_LOGS_FILE: &str = "anime-tui-error-logs.txt";
 
 static DATABASE_FILE: &str = "manga-tui-history.db";
 
@@ -71,7 +71,7 @@ impl AppDirectories {
 
 #[cfg(not(test))]
 pub static APP_DATA_DIR: Lazy<Option<PathBuf>> = Lazy::new(|| {
-    directories::ProjectDirs::from("", "", "manga-tui").map(|dirs| match std::env::var("MANGA_TUI_DATA_DIR").ok() {
+    directories::ProjectDirs::from("", "", "anime-tui").map(|dirs| match std::env::var("ANIME_TUI_DATA_DIR").ok() {
         Some(data_dir) => PathBuf::from(data_dir),
         None => dirs.data_dir().to_path_buf(),
     })

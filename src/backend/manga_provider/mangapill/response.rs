@@ -23,7 +23,7 @@ use std::error::Error;
 use std::fmt::Display;
 use std::path::Path;
 
-use manga_tui::make_error_ty;
+use anime_tui::make_error_ty;
 use regex::Regex;
 use reqwest::Url;
 

@@ -11,7 +11,7 @@ use filters::api_parameter::{Filters, IntoParam};
 use filters::filter_provider::MangadexFilterProvider;
 use http::header::{ACCEPT, ACCEPT_ENCODING, CACHE_CONTROL};
 use http::{HeaderMap, HeaderValue, StatusCode};
-use manga_tui::SearchTerm;
+use anime_tui::SearchTerm;
 use reqwest::{Client, Response, Url};
 
 use super::{

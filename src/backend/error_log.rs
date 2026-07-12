@@ -5,7 +5,7 @@ use std::panic::PanicInfo;
 use std::path::{Path, PathBuf};
 
 use chrono::offset;
-use manga_tui::exists;
+use anime_tui::exists;
 
 use super::AppDirectories;
 
