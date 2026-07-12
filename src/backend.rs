@@ -10,6 +10,7 @@ use self::error_log::create_error_logs_files;
 use crate::config::build_config_file;
 use crate::logger::ILogger;
 
+pub mod anilist_catalog;
 pub mod anime_provider;
 pub mod cache;
 pub mod database;
@@ -20,6 +21,7 @@ pub mod mpv;
 pub mod release_notifier;
 pub mod secrets;
 pub mod tracker;
+pub mod translation;
 pub mod tui;
 
 #[derive(Display, EnumIter)]

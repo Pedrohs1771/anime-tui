@@ -39,6 +39,7 @@ impl SearchAnimeById for FixtureAnimeProvider {
                 cover_img_url: "mock_url".to_string(),
                 languages: vec![Languages::English],
                 rating: "safe".to_string(),
+                episode_count: Some(12),
                 artist: None,
                 author: None,
             })
@@ -91,6 +92,8 @@ impl SearchEpisodeById for FixtureAnimeProvider {
                 num_page_bookmarked: None,
                 language: Languages::English,
                 pages_url: vec![],
+                video_quality: None,
+                video_source: Some("Fixture".to_string()),
             })
         })
     }
@@ -221,6 +224,11 @@ impl SearchPageProvider for FixtureAnimeProvider {
 impl FeedPageProvider for FixtureAnimeProvider {
     fn get_latest_episodes(&self, _anime_id: &str) -> impl Future<Output = Result<Vec<LatestEpisode>, Box<dyn Error>>> + Send {
         Box::pin(async { Ok(vec![]) })
+    }
+
+    fn find_anime_by_title(&self, _title: &str) -> impl Future<Output = Result<Option<Anime>, Box<dyn Error>>> + Send {
+        let provider = self.clone();
+        Box::pin(async move { provider.get_anime_by_id("fixture").await.map(Some) })
     }
 }
 

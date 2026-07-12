@@ -10,6 +10,9 @@ use std::time::Duration;
 
 use backend::anime_provider::AnimeProviders;
 use backend::anime_provider::anime_fire::{AnimeFire, AnimeFireFilterProvider, AnimeFireFilterWidget};
+use backend::anime_provider::animes_online::{AnimesOnline, AnimesOnlineFilterProvider, AnimesOnlineFilterWidget};
+use backend::anime_provider::fixture::{FixtureAnimeProvider, FixtureFilterProvider, FixtureFilterWidget};
+use backend::anime_provider::pt_br::PtBrProvider;
 use backend::cache::Cacher;
 use backend::cache::in_memory::InMemoryCache;
 use backend::release_notifier::{GITHUB_URL, ReleaseNotifier};
@@ -64,8 +67,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let cli_args = CliArgs::parse();
+    let requested_provider = cli_args.anime_provider;
     cli_args.proccess_args().await?;
     let config = AnimeTuiConfig::get();
+    // Old Phase 1 installations wrote `fixture` to disk. Keep that deterministic
+    // provider available through `--provider fixture`, but never let the stale
+    // migration value silently replace the live runtime provider.
+    let selected_provider = requested_provider.unwrap_or(match config.default_anime_provider {
+        AnimeProviders::Fixture => AnimeProviders::AnimeFire,
+        provider => provider,
+    });
 
     let anilist_storage = KeyringStorage::new();
     let init_anilist = |credentials: Credentials| {
@@ -90,9 +101,34 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     color_eyre::install()?;
     stdout().execute(EnableMouseCapture)?;
 
-    logger.inform("Using AnimeFire provider");
+    logger.inform(format!("Using {selected_provider} provider"));
 
-    run_app(ratatui::init(), AnimeFire::new(), anilist_client, AnimeFireFilterProvider::default(), AnimeFireFilterWidget).await?;
+    match selected_provider {
+        AnimeProviders::AnimeFire => {
+            run_app(
+                ratatui::init(),
+                PtBrProvider::new(),
+                anilist_client,
+                AnimeFireFilterProvider::default(),
+                AnimeFireFilterWidget,
+            )
+            .await?;
+        },
+        AnimeProviders::AnimesOnline => {
+            run_app(
+                ratatui::init(),
+                AnimesOnline::new(),
+                anilist_client,
+                AnimesOnlineFilterProvider::default(),
+                AnimesOnlineFilterWidget,
+            )
+            .await?;
+        },
+        AnimeProviders::Fixture => {
+            run_app(ratatui::init(), FixtureAnimeProvider, anilist_client, FixtureFilterProvider::default(), FixtureFilterWidget)
+                .await?;
+        },
+    }
 
     ratatui::restore();
     stdout().execute(DisableMouseCapture)?;

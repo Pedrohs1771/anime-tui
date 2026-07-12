@@ -59,7 +59,7 @@ impl Widget for EpisodeItem {
         Line::from(is_downloaded_icon).style(self.style).render(is_downloaded_area, buf);
 
         let information = if self.is_bookmarked {
-            "Resume | ".to_string()
+            "Continuar | ".to_string()
         } else {
             format!("S{} E{} | ", self.episode.installment_number.unwrap_or_else(|| "1".to_string()), self.episode.episode_number)
         };
@@ -72,7 +72,7 @@ impl Widget for EpisodeItem {
         match self.download_loading_state.as_ref() {
             Some(progress) => {
                 LineGauge::default()
-                    .block(Block::bordered().title("Downloading please wait a moment"))
+                    .block(Block::bordered().title("Baixando; aguarde um momento"))
                     .filled_style(Style::default().fg(Color::Blue).bg(Color::Black).add_modifier(Modifier::BOLD))
                     .line_set(THICK)
                     .ratio(*progress)
@@ -93,12 +93,7 @@ impl Widget for EpisodeItem {
                     }
                 },
                 EpisodeItemState::DownloadError => {
-                    Paragraph::new(
-                        "Cannot download this episode due to an error, please try again"
-                            .to_span()
-                            .style(*ERROR_STYLE),
-                    )
-                    .render(
+                    Paragraph::new("Não foi possível baixar este episódio; tente novamente".to_span().style(*ERROR_STYLE)).render(
                         Rect::new(
                             scanlator_area.x,
                             scanlator_area.y,
@@ -109,15 +104,16 @@ impl Widget for EpisodeItem {
                     );
                 },
                 EpisodeItemState::ReadError => {
-                    Paragraph::new("Cannot play this episode, please try again".to_span().style(*ERROR_STYLE)).render(
-                        Rect::new(
-                            scanlator_area.x,
-                            scanlator_area.y,
-                            scanlator_area.width + readable_at_area.width,
-                            scanlator_area.height,
-                        ),
-                        buf,
-                    );
+                    Paragraph::new("Não foi possível reproduzir este episódio; tente novamente".to_span().style(*ERROR_STYLE))
+                        .render(
+                            Rect::new(
+                                scanlator_area.x,
+                                scanlator_area.y,
+                                scanlator_area.width + readable_at_area.width,
+                                scanlator_area.height,
+                            ),
+                            buf,
+                        );
                 },
             },
         }
@@ -324,10 +320,10 @@ impl<'a> DownloadAllEpisodesWidget<'a> {
     fn render_download_information(&mut self, area: Rect, buf: &mut Buffer, state: &mut DownloadAllEpisodesState) {
         let [information_area, loader_area] = Layout::horizontal([Constraint::Fill(2), Constraint::Fill(1)]).areas(area);
 
-        let download_location = format!("Download location : {}", state.download_location.as_path().display(),);
+        let download_location = format!("Pasta de destino: {}", state.download_location.as_path().display(),);
 
         Paragraph::new(Line::from(vec![
-            "Downloading all episodes, this will take a while, ".into(),
+            "Baixando todos os episódios; isso pode demorar. ".into(),
             download_location.into(),
             " ".into(),
         ]))
@@ -335,7 +331,7 @@ impl<'a> DownloadAllEpisodesWidget<'a> {
         .render(information_area, buf);
 
         let loader = Throbber::default()
-            .label("Download in progress")
+            .label("Download em andamento")
             .style(Style::default().fg(Color::Yellow))
             .throbber_set(throbber_widgets_tui::BRAILLE_SIX)
             .use_type(throbber_widgets_tui::WhichUse::Spin);
@@ -358,9 +354,9 @@ impl<'a> StatefulWidget for DownloadAllEpisodesWidget<'a> {
             DownloadPhase::ProccessNotStarted => {},
             DownloadPhase::Asking => {
                 let instructions = vec![
-                    "Do you want to download all episodes? Yes: ".into(),
+                    "Deseja baixar todos os episódios? Sim: ".into(),
                     "<Enter>".to_span().style(*INSTRUCTIONS_STYLE),
-                    " no ".into(),
+                    " não: ".into(),
                     "<Esc>".to_span().style(*INSTRUCTIONS_STYLE),
                 ];
 
@@ -368,9 +364,9 @@ impl<'a> StatefulWidget for DownloadAllEpisodesWidget<'a> {
             },
             DownloadPhase::AskAbortProcess => {
                 let instructions = vec![
-                    "Are you sure you want to cancel? yes: ".into(),
+                    "Deseja mesmo cancelar? Sim: ".into(),
                     "<Enter>".to_span().style(*INSTRUCTIONS_STYLE),
-                    " no: ".into(),
+                    " não: ".into(),
                     "<Esc>".to_span().style(*INSTRUCTIONS_STYLE),
                 ];
 
@@ -378,7 +374,7 @@ impl<'a> StatefulWidget for DownloadAllEpisodesWidget<'a> {
             },
             DownloadPhase::FetchingEpisodesData => {
                 let loader = Throbber::default()
-                    .label("fetching anime data after this each episode will begin to be downloaded")
+                    .label("Buscando dados do anime; depois os episódios serão baixados")
                     .style(Style::default().fg(Color::Yellow))
                     .throbber_set(throbber_widgets_tui::BRAILLE_SIX)
                     .use_type(throbber_widgets_tui::WhichUse::Spin);
@@ -386,7 +382,7 @@ impl<'a> StatefulWidget for DownloadAllEpisodesWidget<'a> {
                 StatefulWidget::render(loader, download_information_area, buf, &mut state.loader_state);
             },
             DownloadPhase::ErrorEpisodesData => {
-                "Could not get episodes data, press <Enter> to try again"
+                "Não foi possível obter os episódios; pressione <Enter> para tentar novamente"
                     .to_span()
                     .style(*ERROR_STYLE)
                     .render(download_information_area, buf);
@@ -403,8 +399,8 @@ impl<'a> StatefulWidget for DownloadAllEpisodesWidget<'a> {
                 self.render_download_information(information_area, buf, state);
 
                 let download_progress_title = vec![
-                    format!("Total episodes: {}, episodes downloaded : {} ", state.total_episodes, state.download_progress).into(),
-                    "Cancel download: ".into(),
+                    format!("Total: {} episódios, baixados: {} ", state.total_episodes, state.download_progress).into(),
+                    "Cancelar: ".into(),
                     "<Esc>".to_span().style(*INSTRUCTIONS_STYLE),
                 ];
 

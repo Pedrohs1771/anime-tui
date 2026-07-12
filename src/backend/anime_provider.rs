@@ -25,6 +25,7 @@ pub mod anime_fire;
 pub mod animes_online;
 pub mod filters;
 pub mod fixture;
+pub mod pt_br;
 
 #[derive(Debug, Default, PartialEq, Eq, Clone, Serialize, Deserialize)]
 pub enum InstallmentKind {
@@ -150,10 +151,10 @@ pub enum AnimeStatus {
 impl From<AnimeStatus> for Span<'_> {
     fn from(value: AnimeStatus) -> Self {
         match value {
-            AnimeStatus::Hiatus => Span::raw(" 🟡 hiatus"),
-            AnimeStatus::Ongoing => Span::raw(" 🟢 ongoing"),
-            AnimeStatus::Cancelled => Span::raw(" 🟠 cancelled"),
-            AnimeStatus::Completed => Span::raw(" 🔵 completed"),
+            AnimeStatus::Hiatus => Span::raw(" 🟡 em hiato"),
+            AnimeStatus::Ongoing => Span::raw(" 🟢 em lançamento"),
+            AnimeStatus::Cancelled => Span::raw(" 🟠 cancelado"),
+            AnimeStatus::Completed => Span::raw(" 🔵 completo"),
         }
     }
 }
@@ -162,7 +163,7 @@ impl From<AnimeStatus> for Span<'_> {
 #[derive(Debug, Display, EnumIter, Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 pub enum Languages {
     French,
-    #[default]
+    #[strum(to_string = "Inglês")]
     English,
     Spanish,
     #[strum(to_string = "Spanish (latam)")]
@@ -170,7 +171,8 @@ pub enum Languages {
     Italian,
     Japanese,
     Korean,
-    #[strum(to_string = "Portuguese (brazil)")]
+    #[default]
+    #[strum(to_string = "Português (Brasil)")]
     BrazilianPortuguese,
     #[strum(to_string = "Portuguese")]
     Portuguese,
@@ -324,6 +326,8 @@ pub struct Anime {
     pub cover_img_url: String,
     pub languages: Vec<Languages>,
     pub rating: String,
+    /// Total number of episodes reported by the provider, when available.
+    pub episode_count: Option<u32>,
     /// Some anime providers provide the artist of the anime
     pub artist: Option<Artist>,
     /// Some anime providers provide the author of the anime
@@ -345,6 +349,51 @@ pub struct SearchAnime {
     pub artist: Option<Artist>,
     /// Some anime providers provide the author of the anime
     pub author: Option<Author>,
+}
+
+pub(crate) fn best_title_match(query: &str, results: Vec<SearchAnime>) -> Option<SearchAnime> {
+    fn normalized(value: &str) -> String {
+        value
+            .chars()
+            .filter(|character| character.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect()
+    }
+
+    let query = normalized(query);
+    if query.is_empty() {
+        return None;
+    }
+    results
+        .into_iter()
+        .filter_map(|anime| {
+            let candidate = normalized(&anime.title);
+            let score = if candidate == query {
+                3
+            } else if candidate.contains(&query) || query.contains(&candidate) {
+                2
+            } else {
+                0
+            };
+            (score > 0).then_some((score, anime))
+        })
+        .max_by_key(|(score, _)| *score)
+        .map(|(_, anime)| anime)
+}
+
+pub(crate) fn provider_search_slug(value: &str) -> String {
+    let mut slug = String::with_capacity(value.len());
+    let mut separator = false;
+    for character in value.chars().flat_map(char::to_lowercase) {
+        if character.is_alphanumeric() {
+            slug.push(character);
+            separator = false;
+        } else if !separator && !slug.is_empty() {
+            slug.push('-');
+            separator = true;
+        }
+    }
+    slug.trim_end_matches('-').to_string()
 }
 
 #[derive(Debug, Default, PartialEq, Clone, Serialize, Deserialize)]
@@ -376,8 +425,8 @@ pub struct LatestEpisode {
 
 #[derive(Debug, Default, PartialEq, Clone, Copy)]
 pub enum EpisodeOrderBy {
-    Ascending,
     #[default]
+    Ascending,
     Descending,
 }
 
@@ -497,6 +546,10 @@ pub struct EpisodeToRead {
     pub num_page_bookmarked: Option<u32>,
     pub language: Languages,
     pub pages_url: Vec<Url>,
+    /// Quality label reported by the source selected for playback (for example 720p).
+    pub video_quality: Option<String>,
+    /// Human-readable provider/host used for the resolved direct stream.
+    pub video_source: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -666,6 +719,8 @@ impl Default for EpisodeToRead {
             title: String::default(),
             installment_number: Some("1".to_string()),
             pages_url: vec![],
+            video_quality: None,
+            video_source: None,
             language: Languages::default(),
             num_page_bookmarked: None,
         }
@@ -719,10 +774,9 @@ pub trait DecodeBytesToImage: GetRawImage + Clone + Send + Sync {
         Box::pin(async {
             let raw_image_bytes = self.get_raw_image(cover_img_url).await?;
 
-            let image = tokio::task::spawn_blocking(move || {
-                ImageReader::new(Cursor::new(raw_image_bytes)).with_guessed_format()?.decode()
-            })
-            .await??;
+            let image =
+                tokio::task::spawn_blocking(move || ImageReader::new(Cursor::new(raw_image_bytes)).with_guessed_format()?.decode())
+                    .await??;
 
             Ok(image)
         })
@@ -878,8 +932,12 @@ pub trait SearchPageProvider: DecodeBytesToImage + SearchAnimeById + ProviderIde
     ) -> impl Future<Output = Result<GetAnimesResponse, Box<dyn Error>>> + Send;
 }
 
-pub trait FeedPageProvider: ProviderIdentity + SearchAnimeById + ProviderIdentity + Clone + Send + Sync + 'static {
+pub trait FeedPageProvider: DecodeBytesToImage + SearchAnimeById + ProviderIdentity + Clone + Send + Sync + 'static {
     fn get_latest_episodes(&self, anime_id: &str) -> impl Future<Output = Result<Vec<LatestEpisode>, Box<dyn Error>>> + Send;
+
+    /// Resolve an editorial catalog title to this provider's own anime identifier.
+    /// Discovery metadata and playback intentionally remain separate concerns.
+    fn find_anime_by_title(&self, title: &str) -> impl Future<Output = Result<Option<Anime>, Box<dyn Error>>> + Send;
 }
 
 /// For implementing very specific things for each anime provider
@@ -1117,6 +1175,16 @@ pub mod mock {
             }
             Ok(self.latest_episode_response.clone())
         }
+
+        async fn find_anime_by_title(&self, title: &str) -> Result<Option<Anime>, Box<dyn Error>> {
+            if self.should_fail {
+                return Err("must fail".into());
+            }
+            Ok(Some(Anime {
+                title: title.to_string(),
+                ..Anime::default()
+            }))
+        }
     }
 
     impl AnimeProvider for MockAnimePageProvider {}
@@ -1194,6 +1262,12 @@ pub mod mock {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn provider_search_terms_are_converted_to_route_slugs() {
+        assert_eq!("shingeki-no-kyojin", provider_search_slug("Shingeki no Kyojin"));
+        assert_eq!("frieren-beyond-journey-s-end", provider_search_slug("Frieren: Beyond Journey's End"));
+    }
 
     #[test]
     fn pagination_goes_to_next_page() {

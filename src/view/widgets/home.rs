@@ -1,8 +1,8 @@
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Constraint, Layout, Margin, Rect};
-use ratatui::style::{Color, Style};
+use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Paragraph, StatefulWidget, Widget, Wrap};
+use ratatui::widgets::{Block, Paragraph, StatefulWidget, StatefulWidgetRef, Widget, Wrap};
 use ratatui_image::Image;
 use throbber_widgets_tui::{Throbber, ThrobberState};
 
@@ -20,6 +20,8 @@ pub enum CarrouselState {
 #[derive(Clone)]
 pub struct CarrouselItemPopularAnime {
     pub anime: PopularAnime,
+    pub rating: String,
+    pub episode_count: Option<u32>,
     pub loader_state: ThrobberState,
 }
 
@@ -27,11 +29,13 @@ impl CarrouselItemPopularAnime {
     fn new(anime: PopularAnime, loader_state: ThrobberState) -> Self {
         Self {
             anime,
+            rating: String::new(),
+            episode_count: None,
             loader_state,
         }
     }
 
-    fn render_cover(&mut self, area: Rect, buf: &mut Buffer, state: &mut ImageState) {
+    fn render_cover(&self, area: Rect, buf: &mut Buffer, state: &mut ImageState) {
         match state.get_image_state(&self.anime.id) {
             Some(image_state) => {
                 let cover = Image::new(image_state.as_ref());
@@ -39,18 +43,19 @@ impl CarrouselItemPopularAnime {
             },
             None => {
                 let loader = Throbber::default()
-                    .label("Loading cover")
+                    .label("Carregando capa")
                     .style(Style::default().fg(Color::Yellow))
                     .throbber_set(throbber_widgets_tui::BRAILLE_SIX)
                     .use_type(throbber_widgets_tui::WhichUse::Spin);
 
-                StatefulWidget::render(loader, area, buf, &mut self.loader_state);
+                let mut loader_state = self.loader_state.clone();
+                StatefulWidget::render(loader, area, buf, &mut loader_state);
             },
         };
     }
 
-    fn render_details(&mut self, area: Rect, buf: &mut Buffer) {
-        let layout = Layout::vertical([Constraint::Percentage(20), Constraint::Percentage(80)]).margin(1);
+    fn render_details(&self, area: Rect, buf: &mut Buffer) {
+        let layout = Layout::vertical([Constraint::Length(3), Constraint::Fill(1)]).margin(1);
 
         let [tags_area, description_area] = layout.areas(area);
 
@@ -68,6 +73,14 @@ impl CarrouselItemPopularAnime {
                 .wrap(Wrap { trim: true })
                 .render(status_area, buf);
         }
+
+        let metadata = match self.episode_count {
+            Some(total) if !self.rating.is_empty() => format!("⭐ {}  •  {total} episódios", self.rating),
+            Some(total) => format!("{total} episódios"),
+            None if !self.rating.is_empty() => format!("⭐ {}", self.rating),
+            None => String::new(),
+        };
+        Paragraph::new(metadata).render(Rect::new(tags_area.x, tags_area.y.saturating_add(1), tags_area.width, 1), buf);
 
         Paragraph::new(self.anime.description.clone())
             .wrap(Wrap { trim: true })
@@ -94,27 +107,37 @@ pub struct PopularAnimeCarrousel {
 impl StatefulWidget for PopularAnimeCarrousel {
     type State = ImageState;
 
-    fn render(mut self, area: Rect, buf: &mut Buffer, state: &mut Self::State) {
-        let layout = Layout::horizontal([Constraint::Percentage(30), Constraint::Percentage(70)]);
+    fn render(self, area: Rect, buf: &mut Buffer, state: &mut Self::State) {
+        self.render_ref(area, buf, state);
+    }
+}
+
+impl StatefulWidgetRef for PopularAnimeCarrousel {
+    type State = ImageState;
+
+    fn render_ref(&self, area: Rect, buf: &mut Buffer, state: &mut Self::State) {
+        let cover_width = area.height.saturating_mul(3) / 2;
+        let cover_width = cover_width.clamp(16, area.width.saturating_div(3).max(16));
+        let layout = Layout::horizontal([Constraint::Length(cover_width), Constraint::Fill(1)]);
         let [cover_area, details_area] = layout.areas(area);
+        state.set_area(cover_area);
         match self.state {
             CarrouselState::Searching => {
                 Block::bordered().render(area, buf);
-                state.set_area(cover_area);
             },
             CarrouselState::Displaying => {
-                match self.items.get_mut(self.current_item_visible_index) {
+                match self.items.get(self.current_item_visible_index) {
                     Some(item) => {
                         if self.can_display_images {
                             item.render_cover(cover_area, buf, state);
                         }
                         item.render_details(details_area, buf);
                     },
-                    None => Block::bordered().title("Loading").render(area, buf),
+                    None => Block::bordered().title("Carregando").render(area, buf),
                 };
             },
             CarrouselState::NotFound => {
-                Block::bordered().title("Animes not found").render(area, buf);
+                Block::bordered().title("Animes não encontrados").render(area, buf);
             },
         }
     }
@@ -147,7 +170,7 @@ impl PopularAnimeCarrousel {
     }
 
     pub fn previous_item(&mut self) {
-        if self.state == CarrouselState::Displaying {
+        if self.state == CarrouselState::Displaying && !self.items.is_empty() {
             if self.current_item_visible_index == 0 {
                 self.current_item_visible_index = self.items.len() - 1
             } else {
@@ -172,7 +195,7 @@ pub struct CarrouselItemRecentlyAddedAnime {
 }
 
 impl CarrouselItemRecentlyAddedAnime {
-    fn render_cover(&mut self, area: Rect, buf: &mut Buffer, state: &mut ImageState) {
+    fn render_cover(&self, area: Rect, buf: &mut Buffer, state: &mut ImageState) {
         match state.get_image_state(&self.anime.id) {
             Some(image_state) => {
                 let cover = Image::new(image_state.as_ref());
@@ -180,12 +203,13 @@ impl CarrouselItemRecentlyAddedAnime {
             },
             None => {
                 let loader = Throbber::default()
-                    .label("Loading cover")
+                    .label("Carregando capa")
                     .style(Style::default().fg(Color::Yellow))
                     .throbber_set(throbber_widgets_tui::BRAILLE_SIX)
                     .use_type(throbber_widgets_tui::WhichUse::Spin);
 
-                StatefulWidget::render(loader, area, buf, &mut self.loader_state);
+                let mut loader_state = self.loader_state.clone();
+                StatefulWidget::render(loader, area, buf, &mut loader_state);
             },
         };
     }
@@ -206,7 +230,15 @@ pub struct RecentlyAddedCarrousel {
 impl StatefulWidget for RecentlyAddedCarrousel {
     type State = ImageState;
 
-    fn render(mut self, area: Rect, buf: &mut Buffer, state: &mut Self::State) {
+    fn render(self, area: Rect, buf: &mut Buffer, state: &mut Self::State) {
+        self.render_ref(area, buf, state);
+    }
+}
+
+impl StatefulWidgetRef for RecentlyAddedCarrousel {
+    type State = ImageState;
+
+    fn render_ref(&self, area: Rect, buf: &mut Buffer, state: &mut Self::State) {
         let visible_count = if area.width < 100 { 3 } else { 5 };
         let layout = Layout::horizontal(vec![Constraint::Ratio(1, visible_count as u32); visible_count])
             .margin(1)
@@ -218,6 +250,14 @@ impl StatefulWidget for RecentlyAddedCarrousel {
         } else {
             [Constraint::Percentage(30), Constraint::Percentage(70)]
         };
+        if let Some(first_area) = layout.first() {
+            let margin = first_area.inner(Margin {
+                horizontal: 1,
+                vertical: 1,
+            });
+            let [cover_area, _] = Layout::vertical(anime_constraints).areas(margin);
+            state.set_area(cover_area);
+        }
 
         match self.state {
             CarrouselState::Displaying => {
@@ -230,10 +270,16 @@ impl StatefulWidget for RecentlyAddedCarrousel {
 
                     let [top, bottom] = Layout::vertical(anime_constraints).areas(margin);
 
-                    if let Some(item) = self.items.get_mut(index) {
+                    if let Some(item) = self.items.get(index) {
                         if self.can_display_images {
                             item.render_cover(top, buf, state);
-                            Paragraph::new(item.anime.title.clone()).render(bottom, buf);
+                            Paragraph::new(Line::from(vec![
+                                " 🇧🇷 HD ".black().on_green().bold(),
+                                " ".into(),
+                                item.anime.title.clone().into(),
+                            ]))
+                            .wrap(Wrap { trim: true })
+                            .render(bottom, buf);
                         } else {
                             Paragraph::new(item.anime.title.clone()).wrap(Wrap { trim: true }).render(top, buf);
                             Paragraph::new(item.anime.description.clone())
@@ -250,7 +296,7 @@ impl StatefulWidget for RecentlyAddedCarrousel {
                 }
             },
             CarrouselState::Searching => {
-                Block::bordered().title("Searching recent animes").render(area, buf);
+                Block::bordered().title("Buscando animes recentes").render(area, buf);
                 if self.can_display_images {
                     let margin = layout[0].inner(Margin {
                         horizontal: 1,
@@ -262,7 +308,7 @@ impl StatefulWidget for RecentlyAddedCarrousel {
                 }
             },
             CarrouselState::NotFound => {
-                Block::bordered().title("Could not get recent animes").render(area, buf);
+                Block::bordered().title("Não foi possível carregar animes recentes").render(area, buf);
             },
         }
     }

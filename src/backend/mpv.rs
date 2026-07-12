@@ -17,9 +17,18 @@ pub struct MpvIpc {
 
 pub fn mpv_arguments(socket_path: &Path, video_url: &str, resume_seconds: Option<f64>) -> Vec<String> {
     let mut arguments = vec![
-        "--force-window=yes".to_string(),
+        "--force-window=immediate".to_string(),
+        "--fullscreen=no".to_string(),
+        "--autofit=1280x720".to_string(),
+        "--geometry=50%:50%".to_string(),
+        "--keepaspect-window=yes".to_string(),
+        "--hwdec=auto-safe".to_string(),
+        "--scale=ewa_lanczossharp".to_string(),
+        "--cscale=ewa_lanczossharp".to_string(),
+        "--dscale=mitchell".to_string(),
         "--ytdl=no".to_string(),
         "--referrer=https://animefire.io/".to_string(),
+        "--http-header-fields=Origin: https://animefire.io".to_string(),
         format!("--input-ipc-server={}", socket_path.display()),
     ];
     if let Some(seconds) = resume_seconds.filter(|seconds| *seconds > 0.0) {
@@ -114,8 +123,13 @@ mod tests {
         let args = mpv_arguments(Path::new("/tmp/anime-tui-test.sock"), "https://example.test/episode/1", Some(42.5));
 
         assert!(!args.iter().any(|arg| arg == "--no-video"));
-        assert!(args.iter().any(|arg| arg == "--force-window=yes"));
+        assert!(args.iter().any(|arg| arg == "--force-window=immediate"));
+        assert!(args.iter().any(|arg| arg == "--fullscreen=no"));
+        assert!(args.iter().any(|arg| arg == "--autofit=1280x720"));
+        assert!(args.iter().any(|arg| arg == "--geometry=50%:50%"));
         assert!(args.iter().any(|arg| arg == "--referrer=https://animefire.io/"));
+        assert!(args.iter().any(|arg| arg == "--http-header-fields=Origin: https://animefire.io"));
+        assert!(args.iter().any(|arg| arg == "--scale=ewa_lanczossharp"));
         assert!(args.iter().any(|arg| arg == "--start=42.500"));
         assert_eq!(Some(&"https://example.test/episode/1".to_string()), args.last());
     }

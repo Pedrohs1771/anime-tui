@@ -14,12 +14,13 @@ use super::{
     GetRawImage, GoToReadEpisode, HomePageAnimeProvider, InstallmentKind, Installments, Languages, LatestEpisode, ListOfEpisodes,
     Pagination, PopularAnime, ProviderIdentity, Rating, ReaderPageProvider, RecentlyAddedAnime, SearchAnime, SearchAnimeById,
     SearchAnimePanel, SearchEpisodeById, SearchPageProvider, SearchTerm, SortedEpisodes, SortedInstallments, StatefulWidgetFrame,
+    best_title_match, provider_search_slug,
 };
 use crate::config::ImageQuality;
 use crate::global::APP_USER_AGENT;
 
 const BASE_URL: &str = "https://animefire.io/";
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(12);
 
 #[derive(Clone)]
 pub struct AnimeFire {
@@ -31,8 +32,9 @@ impl AnimeFire {
         Self {
             client: Client::builder()
                 .user_agent(APP_USER_AGENT.as_str())
-                .connect_timeout(Duration::from_secs(5))
+                .connect_timeout(Duration::from_secs(4))
                 .timeout(REQUEST_TIMEOUT)
+                .pool_max_idle_per_host(16)
                 .build()
                 .expect("provider HTTP client configuration must be valid"),
         }
@@ -71,14 +73,10 @@ fn id_from_href(href: &str) -> Result<String, Box<dyn Error>> {
         .ok_or_else(|| format!("anime URL has no path: {href}"))?
         .filter(|segment| !segment.is_empty())
         .collect();
-        
+
     if segments.len() >= 2 && segments[0] == "animes" {
         let slug = segments[1];
-        if !slug.ends_with("-todos-os-episodios") {
-            Ok(format!("{slug}-todos-os-episodios"))
-        } else {
-            Ok(slug.to_string())
-        }
+        if !slug.ends_with("-todos-os-episodios") { Ok(format!("{slug}-todos-os-episodios")) } else { Ok(slug.to_string()) }
     } else {
         segments
             .last()
@@ -203,6 +201,18 @@ fn parse_status(document: &Html) -> AnimeStatus {
     }
 }
 
+fn parse_episode_count(document: &Html) -> Option<u32> {
+    let declared = document
+        .select(&selector(".animeInfo"))
+        .map(clean_text)
+        .find(|text| text.to_lowercase().starts_with("episódios:"))
+        .and_then(|text| text.chars().filter(char::is_ascii_digit).collect::<String>().parse().ok());
+    declared.or_else(|| {
+        let listed = document.select(&selector(".div_video_list a[href*='/animes/']")).count();
+        (listed > 0).then_some(listed as u32)
+    })
+}
+
 fn parse_anime_details(html: &str, anime_id: &str) -> Result<Anime, Box<dyn Error>> {
     let document = Html::parse_document(html);
     let title = text_from(&document, ".div_anime_names h1, .main_div_anime_info h1");
@@ -232,6 +242,7 @@ fn parse_anime_details(html: &str, anime_id: &str) -> Result<Anime, Box<dyn Erro
         genres,
         languages: vec![Languages::BrazilianPortuguese],
         rating: text_from(&document, "#anime_score"),
+        episode_count: parse_episode_count(&document),
         artist: None,
         author: None,
     })
@@ -299,24 +310,31 @@ struct StreamSource {
     label: String,
 }
 
+struct StreamSelection {
+    url: Url,
+    quality: String,
+}
+
 fn quality_number(label: &str) -> u32 {
     label.chars().filter(char::is_ascii_digit).collect::<String>().parse().unwrap_or_default()
 }
 
-fn best_stream(body: &str) -> Result<Url, Box<dyn Error>> {
+fn best_stream(body: &str) -> Result<StreamSelection, Box<dyn Error>> {
     let response: StreamResponse = serde_json::from_str(body)?;
-    
+
     if let Some(source) = response.data.into_iter().max_by_key(|source| quality_number(&source.label)) {
-        return Ok(Url::parse(&source.src)?);
+        return Ok(StreamSelection {
+            url: Url::parse(&source.src)?,
+            quality: source.label,
+        });
     }
-    
-    if let Some(token_url) = response.token {
-        if !token_url.is_empty() {
-            return Ok(Url::parse(&token_url)?);
-        }
-    }
-    
-    Err("stream response did not contain video sources".into())
+
+    let reason = if response.token.is_some() {
+        "the source only exposed an embedded player, not a direct MPV stream"
+    } else {
+        "stream response did not contain video sources"
+    };
+    Err(reason.into())
 }
 
 async fn resolve_episode(client: Client, id: &str) -> Result<EpisodeToRead, Box<dyn Error>> {
@@ -334,7 +352,9 @@ async fn resolve_episode(client: Client, id: &str) -> Result<EpisodeToRead, Box<
         installment_number: Some("1".to_string()),
         language: Languages::BrazilianPortuguese,
         num_page_bookmarked: None,
-        pages_url: vec![stream],
+        pages_url: vec![stream.url],
+        video_quality: Some(stream.quality),
+        video_source: Some("AnimeFire PT-BR".to_string()),
     })
 }
 
@@ -580,6 +600,24 @@ impl FeedPageProvider for AnimeFire {
     fn get_latest_episodes(&self, _anime_id: &str) -> impl Future<Output = Result<Vec<LatestEpisode>, Box<dyn Error>>> + Send {
         Box::pin(async { Ok(vec![]) })
     }
+
+    fn find_anime_by_title(&self, title: &str) -> impl Future<Output = Result<Option<Anime>, Box<dyn Error>>> + Send {
+        let provider = self.clone();
+        let title = title.to_string();
+        Box::pin(async move {
+            let mut search_url = Url::parse(BASE_URL)?.join("pesquisar/")?;
+            search_url
+                .path_segments_mut()
+                .map_err(|_| "invalid AnimeFire search URL")?
+                .push(&provider_search_slug(&title));
+            let html = provider.client.get(search_url).send().await?.error_for_status()?.text().await?;
+            let results = parse_search_results(&html);
+            let Some(best) = best_title_match(&title, results) else {
+                return Ok(None);
+            };
+            provider.get_anime_by_id(&best.id).await.map(Some)
+        })
+    }
 }
 
 impl AnimeProvider for AnimeFire {}
@@ -602,6 +640,7 @@ mod tests {
       <div class="main_div_anime_info">
         <div class="div_anime_names"><h1>Naruto</h1></div>
         <div class="animeInfo"><a href="/genero/acao">Ação</a></div>
+        <div class="animeInfo"><b>Episódios:</b><span>220</span></div>
         <div class="animeInfo"><b>Status do Anime:</b><span>Completo</span></div>
         <div id="anime_score">7.88</div>
       </div>
@@ -621,6 +660,7 @@ mod tests {
         assert_eq!("Naruto", details.title);
         assert_eq!("Uma história sobre ninjas.", details.description);
         assert_eq!(AnimeStatus::Completed, details.status);
+        assert_eq!(Some(220), details.episode_count);
         assert_eq!("Ação", details.genres[0].title);
     }
 
@@ -640,7 +680,17 @@ mod tests {
         )
         .expect("valid stream response");
 
-        assert_eq!("https://cdn.example/720.mp4?token=two", url.as_str());
+        assert_eq!("https://cdn.example/720.mp4?token=two", url.url.as_str());
+        assert_eq!("720p", url.quality);
+    }
+
+    #[test]
+    fn rejects_browser_only_embedded_players() {
+        let error = best_stream(r#"{"data":[],"token":"https://blogger.com/video.g?token=abc"}"#)
+            .err()
+            .expect("browser-only response must be rejected");
+
+        assert!(error.to_string().contains("not a direct MPV stream"));
     }
 
     #[test]

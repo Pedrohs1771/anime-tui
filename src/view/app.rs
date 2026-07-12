@@ -5,7 +5,7 @@ use crossterm::event::{KeyEvent, KeyModifiers};
 use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::widgets::{Block, Borders, Tabs, Widget};
+use ratatui::widgets::{Block, Borders, Paragraph, Tabs, Widget};
 use ratatui_image::picker::Picker;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
@@ -52,6 +52,7 @@ where
     pub global_event_rx: UnboundedReceiver<Events>,
     pub state: AppState,
     pub current_tab: SelectedPage,
+    previous_tab: SelectedPage,
     pub anime_page: Option<AnimePage<T, S>>,
     pub anime_player_page: Option<AnimePlayer<S>>,
     pub search_page: SearchPage<T, S>,
@@ -74,6 +75,15 @@ where
     type Actions = Action;
 
     fn render(&mut self, area: Rect, frame: &mut Frame<'_>) {
+        if area.width == 0 || area.height == 0 {
+            return;
+        }
+        if area.width < 50 || area.height < 12 {
+            Paragraph::new("Anime-tui\nTerminal pequeno demais — aumente a janela para continuar")
+                .block(Block::bordered().title("Pausado com segurança"))
+                .render(area, frame.buffer_mut());
+            return;
+        }
         if let (Some(player_page), SelectedPage::PlayerTab) = (&mut self.anime_player_page, self.current_tab) {
             player_page.render(area, frame);
         } else {
@@ -151,6 +161,7 @@ where
         App {
             picker,
             current_tab: SelectedPage::default(),
+            previous_tab: SelectedPage::Home,
             search_page: SearchPage::new(
                 picker,
                 Arc::clone(&provider),
@@ -165,6 +176,7 @@ where
             .with_global_sender(global_event_tx.clone()),
             feed_page: Feed::new()
                 .with_global_sender(global_event_tx.clone())
+                .with_picker(picker)
                 .with_api_client(Arc::clone(&provider)),
             home_page: Home::new(picker, Arc::clone(&provider)).with_global_sender(global_event_tx.clone()),
             anime_page: None,
@@ -181,7 +193,7 @@ where
     }
 
     pub fn render_top_tabs(&self, area: Rect, buf: &mut Buffer) {
-        let mut titles: Vec<&str> = vec!["Home <F1>/<u>", "Search <F2>/<i>", "Feed <F3>/<o>"];
+        let mut titles: Vec<&str> = vec!["Início <F1>/<u>", "Buscar <F2>/<i>", "Feed <F3>/<o>"];
 
         let tabs_block = Block::default().borders(Borders::BOTTOM);
 
@@ -278,21 +290,30 @@ where
             return;
         }
 
-        if self.search_page.input_mode != InputMode::Typing && !self.search_page.is_typing_filter() && !self.feed_page.is_typing() {
+        let search_is_capturing_input = self.current_tab == SelectedPage::Search
+            && (self.search_page.input_mode == InputMode::Typing || self.search_page.is_typing_filter());
+        let feed_is_capturing_input = self.current_tab == SelectedPage::Feed && self.feed_page.is_typing();
+        if !search_is_capturing_input && !feed_is_capturing_input {
+            if self.current_tab == SelectedPage::AnimeTab
+                && matches!(key_event.code, KeyCode::Esc | KeyCode::Left | KeyCode::Backspace)
+            {
+                self.return_to_previous_page();
+                return;
+            }
             match key_event.code {
                 KeyCode::Char('c') if key_event.modifiers == KeyModifiers::CONTROL => self.quit(),
                 KeyCode::Char('u') | KeyCode::F(1) => {
                     if self.current_tab != SelectedPage::PlayerTab {
-                        self.global_event_tx.send(Events::GoToHome).ok();
+                        self.go_to_home();
                     }
                 },
                 KeyCode::Char('i') | KeyCode::F(2) => {
                     if self.current_tab != SelectedPage::PlayerTab {
-                        self.global_event_tx.send(Events::GoSearchPage).ok();
+                        self.go_search_page();
                     }
                 },
                 KeyCode::Char('o') | KeyCode::F(3) if self.current_tab != SelectedPage::PlayerTab => {
-                    self.global_event_tx.send(Events::GoFeedPage).ok();
+                    self.go_feed_page();
                 },
 
                 _ => {},
@@ -306,6 +327,7 @@ where
             self.anime_page = None;
         }
         self.feed_page.clean_up();
+        self.search_page.focus_search_bar();
         self.current_tab = SelectedPage::Search;
     }
 
@@ -315,7 +337,9 @@ where
             self.anime_player_page = None;
         }
 
-        self.feed_page.clean_up();
+        if !matches!(self.current_tab, SelectedPage::AnimeTab | SelectedPage::PlayerTab) {
+            self.previous_tab = self.current_tab;
+        }
 
         self.current_tab = SelectedPage::AnimeTab;
 
@@ -329,9 +353,15 @@ where
         self.anime_page = Some(anime_page);
     }
 
+    fn return_to_previous_page(&mut self) {
+        if let Some(page) = self.anime_page.as_mut() {
+            page.clean_up();
+        }
+        self.anime_page = None;
+        self.current_tab = self.previous_tab;
+    }
+
     fn go_to_read_episode(&mut self, episode_to_read: EpisodeToRead, anime_to_read: AnimeToRead, anime_tracker: Option<S>) {
-        self.home_page.clean_up();
-        self.feed_page.clean_up();
         self.current_tab = SelectedPage::PlayerTab;
 
         let mut anime_reader =
@@ -372,75 +402,112 @@ where
         self.current_tab = SelectedPage::Feed;
     }
 
-    pub async fn listen_to_event(&mut self) {
-        if let Some(event) = self.global_event_rx.recv().await {
-            self.handle_events(event.clone());
-
-            // If the app is displaying an error message then the user can only close the app or
-            // the error message popup
-            if self.is_displaying_error_message()
-                && let Events::Key(key_event) = event
-            {
-                self.key_events_error_message(key_event);
-                return;
-            }
-
-            match self.current_tab {
-                SelectedPage::Search => {
-                    self.search_page.handle_events(event);
-                },
-                SelectedPage::AnimeTab => {
-                    self.anime_page.as_mut().unwrap().handle_events(event);
-                },
-                SelectedPage::PlayerTab => {
-                    self.anime_player_page.as_mut().unwrap().handle_events(event);
-                },
-                SelectedPage::Home => {
-                    self.home_page.handle_events(event);
-                },
-                SelectedPage::Feed => {
-                    self.feed_page.handle_events(event);
-                },
-            };
+    fn needs_redraw_on_tick(&self) -> bool {
+        match self.current_tab {
+            SelectedPage::Search => self.search_page.needs_redraw_on_tick(),
+            SelectedPage::AnimeTab => self.anime_page.as_ref().is_some_and(|page| page.needs_redraw_on_tick()),
+            SelectedPage::PlayerTab => self.anime_player_page.as_ref().is_some_and(|page| !page.local_action_rx.is_empty()),
+            SelectedPage::Home => self.home_page.needs_redraw_on_tick(),
+            SelectedPage::Feed => self.feed_page.needs_redraw_on_tick(),
         }
     }
 
-    pub fn update_based_on_action(&mut self) {
-        if let Ok(app_action) = self.global_action_rx.try_recv() {
+    fn process_event(&mut self, event: Events) -> bool {
+        let redraw = !matches!(event, Events::Tick) || self.needs_redraw_on_tick();
+        let page_before_event = self.current_tab;
+        self.handle_events(event.clone());
+
+        if self.current_tab != page_before_event {
+            return true;
+        }
+
+        // If the app is displaying an error message then the user can only close the app or
+        // the error message popup
+        if self.is_displaying_error_message()
+            && let Events::Key(key_event) = event
+        {
+            self.key_events_error_message(key_event);
+            return true;
+        }
+
+        match self.current_tab {
+            SelectedPage::Search => self.search_page.handle_events(event),
+            SelectedPage::AnimeTab => self.anime_page.as_mut().unwrap().handle_events(event),
+            SelectedPage::PlayerTab => self.anime_player_page.as_mut().unwrap().handle_events(event),
+            SelectedPage::Home => self.home_page.handle_events(event),
+            SelectedPage::Feed => self.feed_page.handle_events(event),
+        };
+        redraw
+    }
+
+    pub async fn listen_to_event(&mut self) -> bool {
+        let Some(first_event) = self.global_event_rx.recv().await else {
+            return false;
+        };
+        let mut saw_tick = matches!(first_event, Events::Tick);
+        let mut redraw = self.process_event(first_event);
+
+        // Rendering images can briefly outpace the input consumer. Drain a
+        // bounded batch so keys never sit behind stale ticks or mouse traffic.
+        for _ in 1..64 {
+            let Ok(event) = self.global_event_rx.try_recv() else {
+                break;
+            };
+            if matches!(event, Events::Tick) {
+                if saw_tick {
+                    continue;
+                }
+                saw_tick = true;
+            }
+            redraw |= self.process_event(event);
+        }
+        redraw
+    }
+
+    pub fn update_based_on_action(&mut self) -> bool {
+        let mut changed = false;
+        while let Ok(app_action) = self.global_action_rx.try_recv() {
+            changed = true;
             self.update(app_action);
         }
 
         match self.current_tab {
             SelectedPage::Search => {
-                if let Ok(search_page_action) = self.search_page.local_action_rx.try_recv() {
+                while let Ok(search_page_action) = self.search_page.local_action_rx.try_recv() {
+                    changed = true;
                     self.search_page.update(search_page_action);
                 }
             },
             SelectedPage::AnimeTab => {
-                if let Some(anime_page) = self.anime_page.as_mut()
-                    && let Ok(action) = anime_page.local_action_rx.try_recv()
-                {
-                    anime_page.update(action);
+                if let Some(anime_page) = self.anime_page.as_mut() {
+                    while let Ok(action) = anime_page.local_action_rx.try_recv() {
+                        changed = true;
+                        anime_page.update(action);
+                    }
                 }
             },
             SelectedPage::PlayerTab => {
-                if let Some(reader_page) = self.anime_player_page.as_mut()
-                    && let Ok(reader_action) = reader_page.local_action_rx.try_recv()
-                {
-                    reader_page.update(reader_action);
+                if let Some(reader_page) = self.anime_player_page.as_mut() {
+                    while let Ok(reader_action) = reader_page.local_action_rx.try_recv() {
+                        changed = true;
+                        reader_page.update(reader_action);
+                    }
                 }
             },
             SelectedPage::Home => {
-                if let Ok(home_action) = self.home_page.local_action_rx.try_recv() {
+                while let Ok(home_action) = self.home_page.local_action_rx.try_recv() {
+                    changed = true;
                     self.home_page.update(home_action);
                 }
             },
             SelectedPage::Feed => {
-                if let Ok(feed_event) = self.feed_page.local_action_rx.try_recv() {
+                while let Ok(feed_event) = self.feed_page.local_action_rx.try_recv() {
+                    changed = true;
                     self.feed_page.update(feed_event);
                 }
             },
         };
+        changed
     }
 
     #[cfg(test)]
@@ -495,12 +562,27 @@ mod tests {
     fn can_go_to_search_page_by_pressing_i() {
         let mut app: App<MockAnimePageProvider, TrackerTest> =
             App::new(MockAnimePageProvider::new(), None, None, MockFiltersHandler::new(MockFilterState {}), MockWidgetFilter {});
+        tick(&mut app);
 
         press_key(&mut app, KeyCode::Char('i'));
 
         tick(&mut app);
 
         assert_eq!(app.current_tab, SelectedPage::Search);
+        assert_eq!(app.search_page.input_mode, InputMode::Typing);
+    }
+
+    #[test]
+    fn f2_opens_search_with_the_input_focused() {
+        let mut app: App<MockAnimePageProvider, TrackerTest> =
+            App::new(MockAnimePageProvider::new(), None, None, MockFiltersHandler::new(MockFilterState {}), MockWidgetFilter {});
+        tick(&mut app);
+
+        press_key(&mut app, KeyCode::F(2));
+        tick(&mut app);
+
+        assert_eq!(app.current_tab, SelectedPage::Search);
+        assert_eq!(app.search_page.input_mode, InputMode::Typing);
     }
 
     #[test]
@@ -521,12 +603,56 @@ mod tests {
     fn can_go_to_feed_by_pressing_o() {
         let mut app: App<MockAnimePageProvider, TrackerTest> =
             App::new(MockAnimePageProvider::new(), None, None, MockFiltersHandler::new(MockFilterState {}), MockWidgetFilter {});
+        tick(&mut app);
 
         press_key(&mut app, KeyCode::Char('o'));
 
         tick(&mut app);
 
         assert_eq!(app.current_tab, SelectedPage::Feed);
+    }
+
+    #[tokio::test]
+    async fn keyboard_navigation_is_not_delayed_by_stale_ticks() {
+        let mut app: App<MockAnimePageProvider, TrackerTest> =
+            App::new(MockAnimePageProvider::new(), None, None, MockFiltersHandler::new(MockFilterState {}), MockWidgetFilter {});
+
+        // Consume the initial navigation event before simulating a backed-up
+        // terminal event queue.
+        app.listen_to_event().await;
+        for _ in 0..40 {
+            app.global_event_tx.send(Events::Tick).unwrap();
+        }
+        app.global_event_tx.send(Events::Key(KeyEvent::from(KeyCode::Char('o')))).unwrap();
+
+        app.listen_to_event().await;
+
+        assert_eq!(app.current_tab, SelectedPage::Feed);
+    }
+
+    #[test]
+    fn escape_returns_to_the_page_that_opened_the_anime() {
+        let mut app: App<MockAnimePageProvider, TrackerTest> =
+            App::new(MockAnimePageProvider::new(), None, None, MockFiltersHandler::new(MockFilterState {}), MockWidgetFilter {});
+        app.go_search_page();
+        app.go_to_anime_page(Anime::default());
+
+        app.handle_key_events(KeyEvent::from(KeyCode::Esc));
+
+        assert_eq!(SelectedPage::Search, app.current_tab);
+        assert!(app.anime_page.is_none());
+    }
+
+    #[test]
+    fn rendering_a_minimized_terminal_does_not_panic() {
+        use ratatui::Terminal;
+        use ratatui::backend::TestBackend;
+
+        let mut app: App<MockAnimePageProvider, TrackerTest> =
+            App::new(MockAnimePageProvider::new(), None, None, MockFiltersHandler::new(MockFilterState {}), MockWidgetFilter {});
+        let mut terminal = Terminal::new(TestBackend::new(1, 1)).expect("test terminal");
+
+        terminal.draw(|frame| app.render(frame.area(), frame)).expect("safe compact render");
     }
 
     #[test]
@@ -568,6 +694,8 @@ mod tests {
             num_page_bookmarked: None,
             language: Languages::default(),
             pages_url: vec!["http://localhost:3000".parse().unwrap()],
+            video_quality: Some("720p".to_string()),
+            video_source: Some("Fixture".to_string()),
         };
 
         let list_of_episode: ListOfEpisodes = ListOfEpisodes {

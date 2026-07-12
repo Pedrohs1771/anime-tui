@@ -1,6 +1,5 @@
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
-use std::thread::sleep;
-use std::time::Duration;
 
 use anime_tui::SearchTerm;
 use crossterm::event::{self, KeyCode, KeyEvent, MouseButton, MouseEvent, MouseEventKind};
@@ -53,6 +52,7 @@ pub enum SearchPageEvents {
     FailedGoToAnimePage(String),
     /// This is a `Box` because of `[clippy::large_enum_variant](clippy::large_enum_variant)`
     GoToAnimePage(Box<Anime>),
+    LoadPreview(String, Option<Box<Anime>>),
 }
 
 /// These are actions that the user actively via key events or mouse events
@@ -70,7 +70,7 @@ pub enum SearchPageActions {
     PlanToRead,
 }
 
-#[derive(Default, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum InputMode {
     Typing,
     #[default]
@@ -101,6 +101,11 @@ where
     tasks: JoinSet<()>,
     anime_provider: Arc<T>,
     anime_tracker: Option<S>,
+    preview_details: HashMap<String, Anime>,
+    pending_previews: HashSet<String>,
+    requested_covers: HashSet<String>,
+    decoded_covers: HashMap<String, DynamicImage>,
+    pending_cover_protocols: VecDeque<(String, DynamicImage)>,
 }
 
 /// This contains the data the application gets when doing a search
@@ -162,6 +167,10 @@ where
 
     fn handle_events(&mut self, events: Events) {
         if self.filter_state.is_open() {
+            if matches!(&events, Events::Key(key) if matches!(key.code, KeyCode::Char('f') | KeyCode::Esc)) {
+                self.local_action_tx.send(SearchPageActions::ToggleFilters).ok();
+                return;
+            }
             self.filter_state.handle_events(events);
         } else {
             match events {
@@ -169,6 +178,7 @@ where
                     self.handle_key_events(key_event);
                 },
                 Events::Mouse(mouse_event) => self.handle_mouse_events(mouse_event),
+                Events::Resize(_, _) => self.handle_resize(),
                 Events::Tick => self.tick(),
                 _ => {},
             }
@@ -180,6 +190,11 @@ where
         self.anime_cover_state = ImageState::default();
         self.state = PageState::default();
         self.anime_added_to_plan_to_read = None;
+        self.preview_details.clear();
+        self.pending_previews.clear();
+        self.requested_covers.clear();
+        self.decoded_covers.clear();
+        self.pending_cover_protocols.clear();
         self.input_mode = InputMode::Idle;
         self.animes_found_list.state = ListState::default();
         if !self.animes_found_list.widget.animes.is_empty() {
@@ -223,6 +238,11 @@ where
             anime_cover_state: ImageState::default(),
             anime_provider: api_client,
             anime_tracker,
+            preview_details: HashMap::new(),
+            pending_previews: HashSet::new(),
+            requested_covers: HashSet::new(),
+            decoded_covers: HashMap::new(),
+            pending_cover_protocols: VecDeque::new(),
         }
     }
 
@@ -236,25 +256,25 @@ where
 
         let input_help = match self.input_mode {
             InputMode::Idle => Line::from(vec![
-                "Press ".into(),
+                "Pressione ".into(),
                 "<s>".to_span().style(*INSTRUCTIONS_STYLE),
-                " to search animes ".into(),
+                " para buscar animes ".into(),
                 "<f>".to_span().style(*INSTRUCTIONS_STYLE),
-                " to open advanced filters".into(),
+                " para abrir filtros avançados".into(),
             ]),
             InputMode::Typing => Line::from(vec![
-                "Press ".into(),
+                "Pressione ".into(),
                 "<Enter>".to_span().style(*INSTRUCTIONS_STYLE),
-                " to search ".into(),
+                " para buscar ".into(),
                 "<Esc>".to_span().style(*INSTRUCTIONS_STYLE),
-                " to stop typing".into(),
+                " para sair da digitação".into(),
             ]),
         };
 
         render_search_bar(self.input_mode == InputMode::Typing, input_help, &self.search_bar, frame, input_area);
 
         if let Some(name) = self.anime_added_to_plan_to_read.as_ref() {
-            Paragraph::new(format!("Added: {name} to plan to read 📖").to_span().underlined())
+            Paragraph::new(format!("Adicionado aos planos: {name} ✓").to_span().underlined())
                 .wrap(Wrap { trim: true })
                 .render(
                     information_area.inner(Margin {
@@ -277,7 +297,7 @@ where
             },
             PageState::SearchingAnimes => {
                 let loader = Throbber::default()
-                    .label("Searching animes")
+                    .label("Buscando animes")
                     .style(Style::default().fg(Color::Yellow))
                     .throbber_set(throbber_widgets_tui::BRAILLE_SIX)
                     .use_type(throbber_widgets_tui::WhichUse::Spin);
@@ -285,36 +305,36 @@ where
                 StatefulWidget::render(loader, area, buf, &mut self.loader_state);
             },
             PageState::NotFound => {
-                Block::bordered().title("No animes were found").render(area, buf);
+                Block::bordered().title("Nenhum anime encontrado").render(area, buf);
             },
             PageState::ErrorOcurredSearchingAnimes => {
                 Block::bordered()
-                    .title("An error ocurred when searching animes, please try again".to_span().style(*ERROR_STYLE))
+                    .title("Erro ao buscar animes; tente novamente".to_span().style(*ERROR_STYLE))
                     .render(area, buf);
             },
             PageState::DisplayingAnimesFound => {
                 let total_pages = self.animes_found_list.pagination.get_total_pages();
 
                 let list_instructions = Line::from(vec![
-                    "Go down ".into(),
+                    "Descer ".into(),
                     Span::raw("<j>").style(*INSTRUCTIONS_STYLE),
-                    " Go up ".into(),
+                    " Subir ".into(),
                     Span::raw("<k>").style(*INSTRUCTIONS_STYLE),
-                    " Plan to read ".into(),
+                    " Planejar ".into(),
                     Span::raw("<p>").style(*INSTRUCTIONS_STYLE),
-                    " Read ".into(),
+                    " Abrir ".into(),
                     Span::raw("<r>").style(*INSTRUCTIONS_STYLE),
                 ]);
 
                 let pagination_instructions = Line::from(vec![
                     format!(
-                        "Page : {} of {}, total : {} ",
+                        "Página: {} de {}, total: {} ",
                         self.animes_found_list.pagination.current_page, total_pages, self.animes_found_list.pagination.total_items
                     )
                     .into(),
-                    "Next ".into(),
+                    "Próxima ".into(),
                     Span::raw("<w>").style(*INSTRUCTIONS_STYLE),
-                    " Previous ".into(),
+                    " Anterior ".into(),
                     Span::raw("<b>").style(*INSTRUCTIONS_STYLE),
                 ]);
 
@@ -337,15 +357,25 @@ where
                     );
 
                     let loader_state = self.loader_state.clone();
-                    if let Some(index) = self.animes_found_list.state.selected {
-                        let anime_selected = &self.animes_found_list.widget.animes[index];
+                    if let Some(index) = self.animes_found_list.state.selected
+                        && let Some(anime_selected) = self.animes_found_list.widget.animes.get(index)
+                    {
+                        let details = self.preview_details.get(&anime_selected.anime.id);
+                        let description = details
+                            .map(|anime| anime.description.as_str())
+                            .or(anime_selected.anime.description.as_deref())
+                            .unwrap_or("Carregando sinopse completa…");
+                        let genres = details.map(|anime| &anime.genres).unwrap_or(&anime_selected.anime.genres);
+                        let status = details.map(|anime| anime.status).or(anime_selected.anime.status);
                         StatefulWidget::render(
                             AnimePreview::new(
                                 &anime_selected.anime.id,
-                                &anime_selected.anime.title,
-                                anime_selected.anime.description.as_ref().unwrap_or(&"No description".to_string()),
-                                &anime_selected.anime.genres,
-                                anime_selected.anime.status,
+                                details.map(|anime| anime.title.as_str()).unwrap_or(&anime_selected.anime.title),
+                                description,
+                                genres,
+                                status,
+                                details.map(|anime| anime.rating.as_str()).unwrap_or_default(),
+                                details.and_then(|anime| anime.episode_count),
                                 self.picker.is_some(),
                                 loader_state,
                             ),
@@ -369,9 +399,9 @@ where
         Clear.render(popup_area, buf);
 
         let filter_instructions = Line::from(vec![
-            "Close ".into(),
+            "Fechar ".into(),
             Span::raw("<f>").style(*INSTRUCTIONS_STYLE),
-            " Reset filters ".into(),
+            " Limpar filtros ".into(),
             Span::raw("<r>").style(*INSTRUCTIONS_STYLE),
         ]);
 
@@ -380,16 +410,18 @@ where
         self.filter_widget.render(popup_area, frame, &mut self.filter_state);
     }
 
-    fn focus_search_bar(&mut self) {
+    pub fn focus_search_bar(&mut self) {
         self.input_mode = InputMode::Typing;
     }
 
     fn scroll_down(&mut self) {
         self.animes_found_list.state.next();
+        self.fetch_selected_preview();
     }
 
     fn scroll_up(&mut self) {
         self.animes_found_list.state.previous();
+        self.fetch_selected_preview();
     }
 
     fn open_advanced_filters(&mut self) {
@@ -449,10 +481,13 @@ where
     }
 
     fn search_anime_page(&mut self) {
-        let anime_selected = self.get_current_anime_selected();
-        if let Some(anime) = anime_selected {
+        let selected_id = self.get_current_anime_selected().map(|anime| anime.anime.id.clone());
+        if let Some(id) = selected_id {
+            if let Some(cached) = self.preview_details.get(&id).cloned() {
+                self.go_to_anime_page(cached);
+                return;
+            }
             let client = Arc::clone(&self.anime_provider);
-            let id = anime.anime.id.clone();
             let tx = self.local_event_tx.clone();
             self.tasks.spawn(async move {
                 let response = client.get_anime_by_id(&id).await;
@@ -603,11 +638,45 @@ where
                 self.animes_found_list.next_page = response.next_page;
                 self.state = PageState::DisplayingAnimesFound;
                 self.init_search_anime_covers();
+                self.fetch_selected_preview();
             },
             None => {
                 self.state = PageState::ErrorOcurredSearchingAnimes;
                 self.animes_found_list.pagination.total_items = 0;
             },
+        }
+    }
+
+    fn fetch_selected_preview(&mut self) {
+        if tokio::runtime::Handle::try_current().is_err() {
+            return;
+        }
+        let Some(id) = self.get_current_anime_selected().map(|item| item.anime.id.clone()) else {
+            return;
+        };
+        if self.preview_details.contains_key(&id) || !self.pending_previews.insert(id.clone()) {
+            return;
+        }
+
+        let tx = self.local_event_tx.clone();
+        let client = Arc::clone(&self.anime_provider);
+        self.tasks.spawn(async move {
+            let details = client.get_anime_by_id(&id).await.ok().map(Box::new);
+            tx.send(SearchPageEvents::LoadPreview(id, details)).ok();
+        });
+    }
+
+    fn load_preview(&mut self, id: String, details: Option<Box<Anime>>) {
+        self.pending_previews.remove(&id);
+        let Some(details) = details else {
+            return;
+        };
+        let cover_url = details.cover_img_url.clone();
+        self.preview_details.insert(id.clone(), *details);
+
+        if self.picker.is_some() && self.get_current_anime_selected().is_some_and(|selected| selected.anime.id == id) {
+            self.requested_covers.remove(&id);
+            self.request_cover(id, cover_url);
         }
     }
 
@@ -618,27 +687,7 @@ where
     }
 
     fn search_covers(&mut self) {
-        let cover_urls_and_anime_ids: Vec<(String, String)> = self
-            .animes_found_list
-            .widget
-            .animes
-            .iter()
-            .map(|item| (item.anime.cover_img_url.clone(), item.anime.id.clone()))
-            .collect();
-
-        let tx = self.local_event_tx.clone();
-        let client = Arc::clone(&self.anime_provider);
-
-        for (cover, id) in cover_urls_and_anime_ids {
-            let tx = tx.clone();
-            let client = Arc::clone(&client);
-            self.tasks.spawn(async move {
-                let response = client.get_image(&cover).await;
-                if let Ok(res) = response {
-                    tx.send(SearchPageEvents::LoadCover(Some(res), id)).ok();
-                }
-            });
-        }
+        self.request_selected_cover();
     }
 
     fn display_error_message(&self, error_message: String) {
@@ -646,36 +695,150 @@ where
     }
 
     fn load_cover(&mut self, maybe_cover: Option<DynamicImage>, anime_id: String) {
-        if let Some(cover) = maybe_cover
-            && let Some(picker) = self.picker.as_mut()
-            && let Ok(protocol) = picker.new_protocol(cover, self.anime_cover_state.get_img_area(), Resize::Fit(None))
-        {
-            self.anime_cover_state.insert_anime(protocol, anime_id);
+        if let Some(cover) = maybe_cover {
+            self.decoded_covers.insert(anime_id.clone(), cover.clone());
+            self.pending_cover_protocols.push_back((anime_id, cover));
+        } else {
+            self.requested_covers.remove(&anime_id);
         }
     }
 
+    fn prepare_next_cover_protocol(&mut self) {
+        let Some((id, cover)) = self.pending_cover_protocols.pop_front() else {
+            return;
+        };
+        if let Some(picker) = self.picker.as_mut()
+            && let Ok(protocol) = picker.new_protocol(cover, self.anime_cover_state.get_img_area(), Resize::Fit(None))
+        {
+            self.anime_cover_state.insert_anime(protocol, id);
+        }
+    }
+
+    pub fn handle_resize(&mut self) {
+        self.anime_cover_state = ImageState::default();
+        self.pending_cover_protocols.clear();
+        if self.state == PageState::DisplayingAnimesFound {
+            self.request_selected_cover();
+        }
+    }
+
+    fn request_selected_cover(&mut self) {
+        let Some(selected) = self.get_current_anime_selected() else {
+            return;
+        };
+        let id = selected.anime.id.clone();
+        let cover_url = self
+            .preview_details
+            .get(&id)
+            .map(|anime| anime.cover_img_url.clone())
+            .unwrap_or_else(|| selected.anime.cover_img_url.clone());
+        if let Some(image) = self.decoded_covers.get(&id).cloned() {
+            self.pending_cover_protocols.push_front((id, image));
+            return;
+        }
+        self.request_cover(id, cover_url);
+    }
+
+    fn request_cover(&mut self, id: String, cover_url: String) {
+        if !self.requested_covers.insert(id.clone()) {
+            return;
+        }
+        let client = Arc::clone(&self.anime_provider);
+        let tx = self.local_event_tx.clone();
+        self.tasks.spawn(async move {
+            tx.send(SearchPageEvents::LoadCover(client.get_image(&cover_url).await.ok(), id)).ok();
+        });
+    }
+
     pub fn tick(&mut self) {
-        self.loader_state.calc_next();
-        if let Ok(event) = self.local_event_rx.try_recv() {
+        if self.needs_redraw_on_tick() {
+            self.loader_state.calc_next();
+        }
+        while let Ok(event) = self.local_event_rx.try_recv() {
             match event {
                 SearchPageEvents::LoadAnimesFound(response) => self.load_animes_found(response),
                 SearchPageEvents::SearchCovers => {
                     if self.picker.is_some() {
-                        // wait a bit so that `img_area` is set to the area for covers
-                        sleep(Duration::from_millis(500));
                         self.search_covers();
                     }
                 },
                 SearchPageEvents::LoadCover(maybe_image, anime_id) => self.load_cover(maybe_image, anime_id),
                 SearchPageEvents::FailedGoToAnimePage(error_message) => self.display_error_message(error_message),
                 SearchPageEvents::GoToAnimePage(anime) => self.go_to_anime_page(*anime),
+                SearchPageEvents::LoadPreview(id, details) => self.load_preview(id, details),
             }
         }
+        self.prepare_next_cover_protocol();
+        while self.tasks.try_join_next().is_some() {}
+    }
+
+    pub fn needs_redraw_on_tick(&self) -> bool {
+        !self.local_event_rx.is_empty() || !self.pending_cover_protocols.is_empty() || self.state == PageState::SearchingAnimes
     }
 }
 
 #[cfg(test)]
 mod test {
+    use super::*;
+    use crate::backend::anime_provider::SearchAnime;
+    use crate::backend::anime_provider::mock::{MockAnimePageProvider, MockFilterState, MockFiltersHandler, MockWidgetFilter};
+    use crate::global::test_utils::TrackerTest;
+
+    #[test]
+    fn selected_result_uses_full_provider_synopsis() {
+        let mut page: SearchPage<MockAnimePageProvider, TrackerTest> = SearchPage::new(
+            None,
+            MockAnimePageProvider::new().into(),
+            None,
+            MockFiltersHandler::new(MockFilterState {}),
+            MockWidgetFilter {},
+            Pagination::from_first_page(10),
+        );
+        page.load_animes_found(Some(GetAnimesResponse {
+            animes: vec![SearchAnime {
+                id: "anime-id".to_string(),
+                title: "Summary title".to_string(),
+                ..Default::default()
+            }],
+            total_animes: 1,
+            next_page: false,
+        }));
+        page.load_preview(
+            "anime-id".to_string(),
+            Some(Box::new(Anime {
+                id: "anime-id".to_string(),
+                description: "Complete synopsis".to_string(),
+                episode_count: Some(12),
+                ..Default::default()
+            })),
+        );
+
+        let details = page.preview_details.get("anime-id").expect("loaded details");
+        assert_eq!("Complete synopsis", details.description);
+        assert_eq!(Some(12), details.episode_count);
+    }
+
+    #[test]
+    fn f_and_escape_close_the_advanced_filter_modal() {
+        for key in [KeyCode::Char('f'), KeyCode::Esc] {
+            let mut page: SearchPage<MockAnimePageProvider, TrackerTest> = SearchPage::new(
+                None,
+                MockAnimePageProvider::new().into(),
+                None,
+                MockFiltersHandler::new(MockFilterState {}),
+                MockWidgetFilter {},
+                Pagination::from_first_page(10),
+            );
+            page.filter_state.toggle();
+
+            page.handle_events(Events::Key(KeyEvent::from(key)));
+            let action = page.local_action_rx.try_recv().expect("close filter action");
+            page.update(action);
+
+            assert!(!page.filter_state.is_open());
+        }
+    }
+
     //use ratatui::buffer::Buffer;
     //
     //use super::*;

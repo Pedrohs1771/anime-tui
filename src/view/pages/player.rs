@@ -78,7 +78,7 @@ impl<S: crate::backend::tracker::AnimeTracker> AnimePlayer<S> {
             .pages_url
             .first()
             .map(|url| url.as_str())
-            .ok_or_else(|| "This episode has no playable URL".to_string())
+            .ok_or_else(|| "Este episódio não possui uma URL reproduzível".to_string())
     }
 
     pub fn queue_playback(&self) {
@@ -94,24 +94,13 @@ impl<S: crate::backend::tracker::AnimeTracker> AnimePlayer<S> {
             },
         };
 
-        if video_url.contains("blogger.com/video") {
-            self.is_playing = false;
-            match open::that(&video_url) {
-                Ok(_) => {
-                    self.local_action_tx
-                        .send(PlayerAction::LaunchFailed(
-                            "O vídeo usa um player externo (Blogger) e foi aberto no seu navegador.".to_string(),
-                        ))
-                        .ok();
-                }
-                Err(error) => {
-                    self.local_action_tx
-                        .send(PlayerAction::LaunchFailed(
-                            format!("Vídeo externo (Blogger), mas falhou ao abrir o navegador: {error}"),
-                        ))
-                        .ok();
-                }
-            }
+        if video_url.contains("blogger.com/video") || video_url.contains("/episodio/") {
+            self.local_action_tx
+                .send(PlayerAction::LaunchFailed(
+                    "A fonte retornou uma página incorporada em vez de um stream direto. Nenhum navegador foi aberto; tente outra fonte PT-BR."
+                        .to_string(),
+                ))
+                .ok();
             return;
         }
 
@@ -145,7 +134,7 @@ impl<S: crate::backend::tracker::AnimeTracker> AnimePlayer<S> {
             },
             Err(error) => {
                 self.local_action_tx
-                    .send(PlayerAction::LaunchFailed(format!("Could not start mpv: {error}")))
+                    .send(PlayerAction::LaunchFailed(format!("Não foi possível iniciar o MPV: {error}")))
                     .ok();
             },
         }
@@ -282,5 +271,24 @@ mod tests {
         let player = AnimePlayer::<TrackerTest>::new(EpisodeToRead::default(), AnimeToRead::default(), None);
 
         assert!(player.playback_url().is_err());
+    }
+
+    #[tokio::test]
+    async fn embedded_player_is_rejected_without_opening_a_browser() {
+        let mut player = AnimePlayer::<TrackerTest>::new(
+            EpisodeToRead {
+                pages_url: vec!["https://www.blogger.com/video.g?token=test".parse().unwrap()],
+                ..EpisodeToRead::default()
+            },
+            AnimeToRead::default(),
+            None,
+        );
+
+        player.start_playback();
+        let action = player.local_action_rx.recv().await.expect("playback result");
+
+        assert!(matches!(action, PlayerAction::LaunchFailed(message) if message.contains("Nenhum navegador")));
+        assert!(!player.is_playing);
+        assert!(player.child.is_none());
     }
 }

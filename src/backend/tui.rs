@@ -10,6 +10,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use tokio::task::JoinHandle;
 
 use super::anime_provider::{Anime, AnimeProvider, EpisodeToRead};
+use super::error_log::write_to_error_log;
 use super::tracker::AnimeTracker;
 use crate::view::app::{AnimeToRead, App, AppState};
 use crate::view::widgets::Component;
@@ -22,6 +23,7 @@ pub enum Action {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Events {
     Tick,
+    Resize(u16, u16),
     Key(KeyEvent),
     Mouse(MouseEvent),
     GoToAnimePage(Anime),
@@ -98,18 +100,34 @@ pub async fn run_app<T: AnimeProvider>(
 ) -> Result<(), Box<dyn Error>> {
     let mut app = App::new(api_client, anime_tracker, get_picker(), filter_state, filter_widget);
 
-    let tick_rate = std::time::Duration::from_millis(250);
+    let tick_rate = std::time::Duration::from_millis(100);
 
     let main_event_handle = handle_events(tick_rate, app.global_event_tx.clone());
+    let mut draw_error_logged = false;
+    let mut redraw = true;
 
     while app.state == AppState::Runnning {
-        terminal.draw(|f| {
-            app.render(f.area(), f);
-        })?;
+        if redraw {
+            terminal.autoresize().ok();
+            match terminal.draw(|f| app.render(f.area(), f)) {
+                Ok(_) => {
+                    draw_error_logged = false;
+                    redraw = false;
+                },
+                Err(error) => {
+                    if !draw_error_logged {
+                        write_to_error_log(format!("transient terminal draw error during resize: {error}").into());
+                        draw_error_logged = true;
+                    }
+                    // Retry after the next event, while continuing to consume
+                    // resize input instead of spinning or starving the queue.
+                    redraw = true;
+                },
+            }
+        }
 
-        app.listen_to_event().await;
-
-        app.update_based_on_action();
+        redraw |= app.listen_to_event().await;
+        redraw |= app.update_based_on_action();
     }
 
     main_event_handle.abort();
@@ -121,6 +139,7 @@ pub fn handle_events(tick_rate: Duration, event_tx: UnboundedSender<Events>) -> 
     tokio::spawn(async move {
         let mut reader = crossterm::event::EventStream::new();
         let mut tick_interval = tokio::time::interval(tick_rate);
+        tick_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
         loop {
             let delay = tick_interval.tick();
@@ -136,7 +155,12 @@ pub fn handle_events(tick_rate: Duration, event_tx: UnboundedSender<Events>) -> 
                                     }
                                 },
                                 crossterm::event::Event::Mouse(mouse_event) => {
-                                    event_tx.send(Events::Mouse(mouse_event)).ok();
+                                    if mouse_event.kind != crossterm::event::MouseEventKind::Moved {
+                                        event_tx.send(Events::Mouse(mouse_event)).ok();
+                                    }
+                                }
+                                crossterm::event::Event::Resize(width, height) => {
+                                    event_tx.send(Events::Resize(width, height)).ok();
                                 }
                                 _ => {}
                             }

@@ -33,6 +33,10 @@ impl ImageState {
     pub fn is_empty(&self) -> bool {
         self.image_state.is_empty()
     }
+
+    pub fn contains(&self, id: &str) -> bool {
+        self.image_state.contains_key(id)
+    }
 }
 
 pub fn format_error_message_tracking_reading_history<A: Display, B: Display, C: Display>(

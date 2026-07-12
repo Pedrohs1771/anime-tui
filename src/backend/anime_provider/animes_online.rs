@@ -16,6 +16,7 @@ use super::{
     GetRawImage, GoToReadEpisode, HomePageAnimeProvider, InstallmentKind, Installments, Languages, LatestEpisode, ListOfEpisodes,
     Pagination, PopularAnime, ProviderIdentity, Rating, ReaderPageProvider, RecentlyAddedAnime, SearchAnime, SearchAnimeById,
     SearchAnimePanel, SearchEpisodeById, SearchPageProvider, SearchTerm, SortedEpisodes, SortedInstallments, StatefulWidgetFrame,
+    best_title_match,
 };
 use crate::config::ImageQuality;
 use crate::global::APP_USER_AGENT;
@@ -237,6 +238,7 @@ fn parse_anime_details(html: &str, anime_id: &str) -> Result<Anime, Box<dyn Erro
         genres,
         languages: vec![Languages::BrazilianPortuguese],
         rating: text_from(&document, ".dt_rating_vgs"),
+        episode_count: None,
         artist: None,
         author: None,
     })
@@ -258,12 +260,14 @@ fn episode_to_read(episode_id: &str) -> Result<EpisodeToRead, Box<dyn Error>> {
 
     Ok(EpisodeToRead {
         id: episode_id.to_string(),
-        title: format!("Episode {raw}"),
+        title: format!("Episódio {raw}"),
         number: EpisodeNumber { raw, sort_key },
         installment_number: Some("1".to_string()),
         language: Languages::BrazilianPortuguese,
         num_page_bookmarked: None,
         pages_url: vec![page_url],
+        video_quality: None,
+        video_source: Some("AnimesOnlineCC".to_string()),
     })
 }
 
@@ -278,7 +282,7 @@ fn parse_episodes(html: &str, anime_id: &str) -> Result<Vec<Episode>, Box<dyn Er
                 id: id.clone(),
                 id_safe_for_download: id,
                 anime_id: anime_id.to_string(),
-                title: format!("Episode {number}"),
+                title: format!("Episódio {number}"),
                 language: Languages::BrazilianPortuguese,
                 episode_number: number,
                 installment_number: Some("1".to_string()),
@@ -550,6 +554,22 @@ impl SearchPageProvider for AnimesOnline {
 impl FeedPageProvider for AnimesOnline {
     fn get_latest_episodes(&self, _anime_id: &str) -> impl Future<Output = Result<Vec<LatestEpisode>, Box<dyn Error>>> + Send {
         Box::pin(async { Ok(vec![]) })
+    }
+
+    fn find_anime_by_title(&self, title: &str) -> impl Future<Output = Result<Option<Anime>, Box<dyn Error>>> + Send {
+        let client = self.client.clone();
+        let title = title.to_string();
+        Box::pin(async move {
+            let mut url = Url::parse(BASE_URL)?;
+            url.query_pairs_mut().append_pair("s", &title);
+            let html = client.get(url).send().await?.error_for_status()?.text().await?;
+            let Some(best) = best_title_match(&title, parse_search_results(&html)?) else {
+                return Ok(None);
+            };
+            let details_url = format!("{BASE_URL}anime/{}/", best.id);
+            let details = client.get(details_url).send().await?.error_for_status()?.text().await?;
+            parse_anime_details(&details, &best.id).map(Some)
+        })
     }
 }
 

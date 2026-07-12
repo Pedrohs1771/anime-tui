@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, MouseEvent, MouseEventKind};
 use image::DynamicImage;
@@ -61,6 +62,13 @@ pub enum PageState {
     EpisodesNotFound,
 }
 
+fn episode_number_matches(value: &str, target: &str) -> bool {
+    match (value.parse::<f64>(), target.parse::<f64>()) {
+        (Ok(value), Ok(target)) => (value - target).abs() < f64::EPSILON,
+        _ => value == target,
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum AnimePageActions {
     GoToReadBookmarkedEpisode,
@@ -83,6 +91,7 @@ pub enum AnimePageActions {
     SearchNextEpisodePage,
     SearchPreviousEpisodePage,
     BookMarkEpisodeSelected,
+    JumpToEpisode(char),
 }
 
 #[derive(Debug, PartialEq, EnumIs)]
@@ -136,6 +145,9 @@ where
     download_all_episodes_state: DownloadAllEpisodesState,
     anime_tracker: Option<S>,
     anime_provider: Arc<T>,
+    episode_jump_buffer: String,
+    last_episode_jump_at: Option<Instant>,
+    pending_episode_selection: Option<String>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -189,6 +201,9 @@ where
                 order: EpisodeOrderBy::default(),
                 language: episode_language.unwrap_or_default(),
             },
+            episode_jump_buffer: String::new(),
+            last_episode_jump_at: None,
+            pending_episode_selection: None,
         }
     }
 
@@ -216,19 +231,19 @@ where
             BookmarkPhase::NotSearching => {},
             BookmarkPhase::SearchingFromApi => {
                 let loader = Throbber::default()
-                    .label("Searching episode bookmarked".to_span().style(*INSTRUCTIONS_STYLE))
+                    .label("Buscando episódio salvo".to_span().style(*INSTRUCTIONS_STYLE))
                     .throbber_set(throbber_widgets_tui::BRAILLE_SIX)
                     .use_type(throbber_widgets_tui::WhichUse::Spin);
 
                 StatefulWidget::render(loader, more_details_area, buf, &mut self.bookmark_state.loader);
             },
             BookmarkPhase::FailedToFetch => {
-                Paragraph::new("Failed to get episode please try again".to_span().style(*ERROR_STYLE))
+                Paragraph::new("Falha ao carregar episódio; tente novamente".to_span().style(*ERROR_STYLE))
                     .wrap(Wrap { trim: true })
                     .render(more_details_area, buf);
             },
             BookmarkPhase::NotFoundDatabase => {
-                Paragraph::new("There is no bookmarked episode".to_span().style(Style::new().underlined()))
+                Paragraph::new("Nenhum episódio salvo".to_span().style(Style::new().underlined()))
                     .wrap(Wrap { trim: true })
                     .render(more_details_area, buf);
             },
@@ -253,14 +268,14 @@ where
 
         let [anime_information_area, anime_episodes_area] = layout.areas(area);
 
-        let statistics = Span::raw(format!("Rating ⭐ {} ", self.anime.rating));
+        let statistics = Span::raw(format!("Nota ⭐ {} ", self.anime.rating));
 
         let authors = match &self.anime.author {
-            Some(author) => format!("Author : {} ", author.name),
+            Some(author) => format!("Autor: {} ", author.name),
             None => String::new(),
         };
         let artist = match &self.anime.artist {
-            Some(artist) => format!("Artist : {} ", artist.name),
+            Some(artist) => format!("Artista: {} ", artist.name),
             None => String::new(),
         };
 
@@ -307,19 +322,19 @@ where
         match self.episodes.as_mut() {
             Some(episodes) => {
                 let tota_pages = episodes.pagination.get_total_pages();
-                let page = format!("Page {}/{}", episodes.pagination.current_page, tota_pages);
-                let total = format!("{} episodes", episodes.pagination.total_items);
+                let page = format!("Página {}/{}", episodes.pagination.current_page, tota_pages);
+                let total = format!("{} episódios", episodes.pagination.total_items);
 
                 let mut episode_instructions = vec![
-                    "Move ".into(),
+                    "Mover ".into(),
                     Span::raw(" <j>/<k> ").style(*INSTRUCTIONS_STYLE),
-                    " Play ".into(),
+                    " Reproduzir ".into(),
                     Span::raw(" <Enter> ").style(*INSTRUCTIONS_STYLE),
-                    " Resume ".into(),
+                    " Continuar ".into(),
                     Span::raw(" <Tab> ").style(*INSTRUCTIONS_STYLE),
                 ];
                 if area.width >= 105 {
-                    episode_instructions.push(" Change order ".into());
+                    episode_instructions.push(" Alterar ordem ".into());
                     episode_instructions.push(Span::raw(" <t> ").style(*INSTRUCTIONS_STYLE));
                 }
 
@@ -327,13 +342,13 @@ where
                     page.into(),
                     " | ".into(),
                     total.into(),
-                    " Next ".into(),
+                    " Próxima ".into(),
                     "<w>".to_span().style(*INSTRUCTIONS_STYLE),
-                    " Previous ".into(),
+                    " Anterior ".into(),
                     "<b>".to_span().style(*INSTRUCTIONS_STYLE),
                 ];
                 if !self.bookmark_state.auto_bookmark && area.width >= 100 {
-                    bottom_instructions.push(" Save progress ".into());
+                    bottom_instructions.push(" Salvar progresso ".into());
                     bottom_instructions.push("<m>".to_span().style(*INSTRUCTIONS_STYLE));
                 }
 
@@ -349,9 +364,9 @@ where
 
             None => {
                 let title: Span<'_> = if self.state == PageState::EpisodesNotFound {
-                    "Could not get episodes, please try again".to_span().style(*ERROR_STYLE)
+                    "Não foi possível carregar os episódios; tente novamente".to_span().style(*ERROR_STYLE)
                 } else {
-                    "Searching episodes".to_span()
+                    "Buscando episódios".to_span()
                 };
 
                 Block::bordered().title(title).render(area, buf);
@@ -367,16 +382,16 @@ where
         let layout = Layout::horizontal([Constraint::Percentage(40), Constraint::Percentage(60)]);
         let [sorting_area, language_area] = layout.areas(area);
 
-        let order_title = format!("Order: {} ", match (self.episode_filters.order, area.width < 100) {
+        let order_title = format!("Ordem: {} ", match (self.episode_filters.order, area.width < 100) {
             (EpisodeOrderBy::Descending, true) => "Desc",
             (EpisodeOrderBy::Ascending, true) => "Asc",
-            (EpisodeOrderBy::Descending, false) => "Descending",
-            (EpisodeOrderBy::Ascending, false) => "Ascending",
+            (EpisodeOrderBy::Descending, false) => "Decrescente",
+            (EpisodeOrderBy::Ascending, false) => "Crescente",
         });
 
         let mut order_line = vec![order_title.into(), Span::raw("<t>").style(*INSTRUCTIONS_STYLE)];
         if area.width >= 100 {
-            order_line.insert(1, " Change: ".into());
+            order_line.insert(1, " Alterar: ".into());
         }
         Paragraph::new(Line::from(order_line)).render(sorting_area, buf);
 
@@ -385,11 +400,11 @@ where
         if self.is_list_languages_open {
             Clear.render(languages_list_area, buf);
             let instructions = Line::from(vec![
-                "Close".into(),
+                "Fechar".into(),
                 Span::raw(" <Esc> ").style(*INSTRUCTIONS_STYLE),
-                "Up/Down".into(),
+                "Subir/Descer".into(),
                 Span::raw(" <k><j> ").style(*INSTRUCTIONS_STYLE),
-                "Search ".into(),
+                "Buscar ".into(),
                 Span::raw("<s>").style(*INSTRUCTIONS_STYLE),
             ]);
 
@@ -404,11 +419,11 @@ where
 
             StatefulWidget::render(available_language_list, languages_list_area, buf, &mut self.available_languages_state);
         } else {
-            let label = if area.width < 100 { "Audio: " } else { "Language: " };
+            let label = if area.width < 100 { "Áudio: " } else { "Idioma: " };
             let mut language_line =
                 vec![label.into(), self.episode_filters.language.as_emoji().into(), " ".into(), "<l>".bold().yellow()];
             if area.width >= 100 {
-                language_line.insert(3, "Available: ".into());
+                language_line.insert(3, "Disponíveis: ".into());
             }
             Paragraph::new(Line::from(language_line)).render(language_area, buf);
         }
@@ -501,6 +516,9 @@ where
                     KeyCode::Tab => {
                         self.local_action_tx.send(AnimePageActions::GoToReadBookmarkedEpisode).ok();
                     },
+                    KeyCode::Char(digit) if digit.is_ascii_digit() => {
+                        self.local_action_tx.send(AnimePageActions::JumpToEpisode(digit)).ok();
+                    },
 
                     _ => {},
                 }
@@ -513,20 +531,69 @@ where
     }
 
     fn scroll_episode_down(&mut self) {
+        self.clear_episode_jump();
         if let Some(episodes) = self.episodes.as_mut() {
             episodes.state.next();
         }
     }
 
     fn scroll_episode_up(&mut self) {
+        self.clear_episode_jump();
         if let Some(episodes) = self.episodes.as_mut() {
             episodes.state.previous();
         }
     }
 
     fn toggle_episode_order(&mut self) {
+        self.clear_episode_jump();
         self.episode_filters.order = self.episode_filters.order.toggle();
         self.search_episodes();
+    }
+
+    fn clear_episode_jump(&mut self) {
+        self.episode_jump_buffer.clear();
+        self.last_episode_jump_at = None;
+        self.pending_episode_selection = None;
+    }
+
+    fn queue_episode_jump(&mut self, digit: char) {
+        const INPUT_TIMEOUT: Duration = Duration::from_millis(900);
+        if self.last_episode_jump_at.is_none_or(|last| last.elapsed() > INPUT_TIMEOUT) {
+            self.episode_jump_buffer.clear();
+        }
+        self.episode_jump_buffer.push(digit);
+        self.last_episode_jump_at = Some(Instant::now());
+
+        let target = self.episode_jump_buffer.clone();
+        if let Some(episodes) = self.episodes.as_mut() {
+            if let Some(index) = episodes
+                .widget
+                .episodes
+                .iter()
+                .position(|item| episode_number_matches(&item.episode.episode_number, &target))
+            {
+                episodes.state.select(Some(index));
+                self.pending_episode_selection = None;
+                return;
+            }
+
+            let Ok(number) = target.parse::<u32>() else {
+                return;
+            };
+            if number == 0 || number > episodes.pagination.total_items {
+                return;
+            }
+            let index = match self.episode_filters.order {
+                EpisodeOrderBy::Ascending => number.saturating_sub(1),
+                EpisodeOrderBy::Descending => episodes.pagination.total_items.saturating_sub(number),
+            };
+            let target_page = index / episodes.pagination.items_per_page + 1;
+            if target_page != episodes.pagination.current_page {
+                episodes.pagination.current_page = target_page;
+                self.pending_episode_selection = Some(target);
+                self.search_episodes();
+            }
+        }
     }
 
     fn scroll_language_down(&mut self) {
@@ -820,9 +887,18 @@ where
             Some(response) => {
                 let mut list_state = tui_widget_list::ListState::default();
 
-                list_state.select(Some(0));
-
                 let episode_widget = EpisodesListWidget::from_response(response.episodes);
+                let selected = self
+                    .pending_episode_selection
+                    .take()
+                    .and_then(|target| {
+                        episode_widget
+                            .episodes
+                            .iter()
+                            .position(|item| episode_number_matches(&item.episode.episode_number, &target))
+                    })
+                    .unwrap_or(0);
+                list_state.select((!episode_widget.episodes.is_empty()).then_some(selected));
 
                 let episodes = match &self.episodes {
                     Some(episodes) => Some(EpisodesData {
@@ -1049,6 +1125,14 @@ where
                 },
             }
         }
+        while self.tasks.try_join_next().is_some() {}
+    }
+
+    pub fn needs_redraw_on_tick(&self) -> bool {
+        // Image and episode completion events already request a redraw when they arrive.
+        // Keeping the screen hot while a cover is unavailable (or unsupported by the
+        // terminal) made the whole TUI redraw forever at the tick rate.
+        !self.local_event_rx.is_empty() || self.episodes.is_none()
     }
 
     #[cfg(test)]
@@ -1129,6 +1213,7 @@ where
             },
 
             AnimePageActions::DownloadEpisode => self.download_episode_selected(),
+            AnimePageActions::JumpToEpisode(digit) => self.queue_episode_jump(digit),
         }
     }
 
@@ -1136,7 +1221,13 @@ where
         match events {
             Events::Key(key_event) => self.handle_key_events(key_event),
             Events::Mouse(mouse_event) => self.handle_mouse_events(mouse_event),
-            _ => self.tick(),
+            Events::Resize(_, _) => {
+                self.image_state = None;
+                self.cover_area = Rect::default();
+                self.local_event_tx.send(AnimePageEvents::SearchCover).ok();
+            },
+            Events::Tick => self.tick(),
+            _ => {},
         }
     }
 
@@ -1294,6 +1385,42 @@ mod test {
     }
 
     #[tokio::test]
+    async fn typing_an_episode_number_selects_it_and_opens_its_page() {
+        let mut anime_page: AnimePage<MockAnimePageProvider, TrackerTest> =
+            AnimePage::new(Anime::default(), None, MockAnimePageProvider::new().into());
+        let first_page = (1..=16)
+            .map(|number| Episode {
+                episode_number: number.to_string(),
+                ..Episode::default()
+            })
+            .collect();
+        anime_page.load_episodes(Some(GetEpisodesResponse {
+            episodes: first_page,
+            total_episodes: 40,
+        }));
+
+        anime_page.queue_episode_jump('3');
+        assert_eq!(2, anime_page.get_index_episode_selected());
+
+        anime_page.queue_episode_jump('3');
+        assert_eq!(3, anime_page.get_episode_data().pagination.current_page);
+
+        let third_page = (33..=40)
+            .map(|number| Episode {
+                episode_number: number.to_string(),
+                ..Episode::default()
+            })
+            .collect();
+        anime_page.load_episodes(Some(GetEpisodesResponse {
+            episodes: third_page,
+            total_episodes: 40,
+        }));
+
+        assert_eq!(0, anime_page.get_index_episode_selected());
+        assert_eq!("33", anime_page._get_current_selected_episode().unwrap().episode.episode_number);
+    }
+
+    #[tokio::test]
     async fn listen_to_key_events_based_on_conditions() {
         let mut anime_page: AnimePage<MockAnimePageProvider, TrackerTest> =
             AnimePage::new(Anime::default(), None, MockAnimePageProvider::new().into());
@@ -1356,7 +1483,7 @@ mod test {
         anime_page.update(action);
 
         // when searching episodes avoid triggering another search by toggling order
-        assert_eq!(EpisodeOrderBy::Descending, anime_page.episode_filters.order);
+        assert_eq!(EpisodeOrderBy::Ascending, anime_page.episode_filters.order);
 
         anime_page.state = PageState::DisplayingEpisodes;
         anime_page.load_episodes(Some(get_episodes_response()));
@@ -1365,7 +1492,7 @@ mod test {
         let action = AnimePageActions::ToggleOrder;
         anime_page.update(action);
 
-        assert_eq!(EpisodeOrderBy::Ascending, anime_page.episode_filters.order);
+        assert_eq!(EpisodeOrderBy::Descending, anime_page.episode_filters.order);
 
         let action = AnimePageActions::ScrollEpisodeDown;
         anime_page.update(action);
@@ -1609,6 +1736,17 @@ mod test {
     // clear all the events from initialization
     fn flush_events<T: AnimePageProvider, S: AnimeTracker>(anime_page: &mut AnimePage<T, S>) {
         while anime_page.local_event_rx.try_recv().is_ok() {}
+    }
+
+    #[test]
+    fn it_does_not_redraw_forever_when_the_terminal_has_no_image_protocol() {
+        let mut anime_page: AnimePage<MockAnimePageProvider, TrackerTest> =
+            AnimePage::new(Anime::default(), None, MockAnimePageProvider::new().into());
+
+        flush_events(&mut anime_page);
+        anime_page.episodes = Some(EpisodesData::default());
+
+        assert!(!anime_page.needs_redraw_on_tick());
     }
 
     #[tokio::test]

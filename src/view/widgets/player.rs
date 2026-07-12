@@ -13,17 +13,22 @@ impl<S: crate::backend::tracker::AnimeTracker> StatefulWidget for PlayerWidget<S
     type State = AnimePlayer<S>;
 
     fn render(self, area: Rect, buf: &mut ratatui::buffer::Buffer, state: &mut Self::State) {
-        let block = Block::default().borders(Borders::ALL).title("Anime Player (MPV)");
+        let block = Block::default().borders(Borders::ALL).title("Reprodutor de anime (MPV)");
         let text = if let Some(error) = &state.playback_error {
-            format!("Could not open this episode.\n{error}\n\nPress 'q' or 'Esc' to return.")
+            format!("Não foi possível abrir este episódio.\n{error}\n\nPressione 'q' ou 'Esc' para voltar.")
         } else if state.is_playing {
             let progress = state
                 .last_position
-                .map(|seconds| format!("\nCurrent position: {seconds:.0}s"))
+                .map(|seconds| format!("\nPosição atual: {seconds:.0}s"))
                 .unwrap_or_default();
-            format!("Playing episode: {}{progress}\nPress 'q' or 'Esc' to return.", state.episode.title)
+            let quality = state.episode.video_quality.as_deref().unwrap_or("qualidade automática");
+            let source = state.episode.video_source.as_deref().unwrap_or("fonte direta");
+            format!(
+                "Reproduzindo episódio: {}\n🇧🇷 {source}  •  🎞 {quality}{progress}\nPressione 'q' ou 'Esc' para voltar.",
+                state.episode.title
+            )
         } else {
-            format!("Opening episode: {}…", state.episode.title)
+            format!("Abrindo episódio: {}…", state.episode.title)
         };
         ratatui::widgets::Paragraph::new(text).block(block).render(area, buf);
     }

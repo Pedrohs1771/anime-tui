@@ -17,6 +17,8 @@ pub struct AnimePreview<'a> {
     description: &'a str,
     genres: &'a Vec<Genres>,
     status: Option<AnimeStatus>,
+    rating: &'a str,
+    episode_count: Option<u32>,
     can_display_images: bool,
     loader_state: ThrobberState,
 }
@@ -29,6 +31,8 @@ impl<'a> AnimePreview<'a> {
         description: &'a str,
         genres: &'a Vec<Genres>,
         status: Option<AnimeStatus>,
+        rating: &'a str,
+        episode_count: Option<u32>,
         can_display_images: bool,
         loader_state: ThrobberState,
     ) -> Self {
@@ -38,13 +42,17 @@ impl<'a> AnimePreview<'a> {
             description,
             genres,
             status,
+            rating,
+            episode_count,
             can_display_images,
             loader_state,
         }
     }
 
     pub fn render_cover_and_details_area(&mut self, area: Rect, buf: &mut Buffer, state: &mut ImageState) {
-        let layout = Layout::horizontal([Constraint::Percentage(30), Constraint::Percentage(80)]);
+        let cover_width = area.height.saturating_mul(3) / 2;
+        let cover_width = cover_width.clamp(16, area.width.saturating_div(2).max(16));
+        let layout = Layout::horizontal([Constraint::Length(cover_width), Constraint::Fill(1)]);
 
         let [cover_area, details_area] = layout.areas(area);
 
@@ -60,7 +68,7 @@ impl<'a> AnimePreview<'a> {
                     state.set_area(cover_area);
                     Block::bordered().render(cover_area, buf);
                     let loader = Throbber::default()
-                        .label("Loading cover")
+                        .label("Carregando capa")
                         .throbber_set(throbber_widgets_tui::BRAILLE_SIX)
                         .use_type(throbber_widgets_tui::WhichUse::Spin);
 
@@ -98,12 +106,19 @@ impl<'a> AnimePreview<'a> {
     }
 
     pub fn render_details(&mut self, area: Rect, buf: &mut Buffer) {
-        let layout = Layout::vertical([Constraint::Percentage(20), Constraint::Percentage(80)]);
+        let layout = Layout::vertical([Constraint::Length(2), Constraint::Fill(1)]);
         let [details_area, tags_area] = layout.areas(area);
 
         if let Some(status) = self.status {
             Paragraph::new(Line::from_iter(vec![status])).render(details_area, buf);
         }
+
+        let metadata = match self.episode_count {
+            Some(total) if !self.rating.is_empty() => format!("⭐ {} • {total} episódios", self.rating),
+            Some(total) => format!("{total} episódios"),
+            None => self.rating.to_string(),
+        };
+        Paragraph::new(metadata).render(Rect::new(details_area.x, details_area.y.saturating_add(1), details_area.width, 1), buf);
 
         Paragraph::new(Line::from_iter(self.genres.clone()))
             .wrap(Wrap { trim: true })
