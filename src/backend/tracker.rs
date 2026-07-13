@@ -16,6 +16,7 @@ pub struct MarkAsRead<'a> {
     pub id: &'a str,
     pub episode_number: u32,
     pub installment_number: Option<u32>,
+    pub completed: bool,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -46,6 +47,7 @@ async fn update_reading_progress(
     anime_title: SearchTerm,
     episode_number: u32,
     installment_number: Option<u32>,
+    completed: bool,
     tracker: impl AnimeTracker,
 ) -> Result<(), Box<dyn Error>> {
     let response = tracker.search_anime_by_title(anime_title).await?;
@@ -55,6 +57,7 @@ async fn update_reading_progress(
                 id: &anime.id,
                 episode_number,
                 installment_number,
+                completed,
             })
             .await?;
     }
@@ -69,8 +72,14 @@ async fn update_plan_to_read(anime_title: SearchTerm, tracker: impl AnimeTracker
     Ok(())
 }
 
-pub fn track_anime<T, F>(tracker: Option<T>, anime_title: String, episode_number: u32, installment_number: Option<u32>, on_error: F)
-where
+pub fn track_anime<T, F>(
+    tracker: Option<T>,
+    anime_title: String,
+    episode_number: u32,
+    installment_number: Option<u32>,
+    completed: bool,
+    on_error: F,
+) where
     T: AnimeTracker,
     F: Fn(String) + Send + 'static,
 {
@@ -78,7 +87,7 @@ where
         tokio::spawn(async move {
             let title = SearchTerm::trimmed(&anime_title);
             if let Some(search_term) = title {
-                let response = update_reading_progress(search_term, episode_number, installment_number, tracker).await;
+                let response = update_reading_progress(search_term, episode_number, installment_number, completed, tracker).await;
                 if let Err(e) = response {
                     on_error(e.to_string());
                 }

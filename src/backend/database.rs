@@ -58,6 +58,8 @@
 //!     provider: AnimeProviders::Fixture,
 //! })?;
 //! ```
+use std::time::Duration;
+
 use anime_tui::SearchTerm;
 use chrono::Utc;
 use rusqlite::types::ToSqlOutput;
@@ -332,7 +334,15 @@ impl<'a> Database<'a> {
     /// - In production: Returns a file-based connection to the app's history database
     #[inline]
     pub fn get_connection() -> rusqlite::Result<Connection> {
-        if cfg!(test) { Connection::open_in_memory() } else { Connection::open(AppDirectories::History.get_full_path()) }
+        let connection =
+            if cfg!(test) { Connection::open_in_memory()? } else { Connection::open(AppDirectories::History.get_full_path())? };
+        connection.busy_timeout(Duration::from_secs(5))?;
+        connection.pragma_update(None, "foreign_keys", "ON")?;
+        if !cfg!(test) {
+            connection.pragma_update(None, "journal_mode", "WAL")?;
+            connection.pragma_update(None, "synchronous", "NORMAL")?;
+        }
+        Ok(connection)
     }
 
     /// Checks if a episode has already been marked as read.

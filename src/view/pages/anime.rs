@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crossterm::event::{KeyCode, KeyEvent, MouseEvent, MouseEventKind};
 use image::DynamicImage;
@@ -24,11 +24,13 @@ use crate::backend::anime_provider::{
 };
 use crate::backend::database::{Bookmark, Database, EpisodeBookmarked, EpisodeToBookmark, RetrieveBookmark, SetEpisodeDownloaded};
 use crate::backend::error_log::{self, ErrorType, write_to_error_log};
+use crate::backend::preferences::text;
 use crate::backend::tracker::{AnimeTracker, track_anime};
 use crate::backend::tui::Events;
 use crate::common::format_error_message_tracking_reading_history;
 use crate::config::AnimeTuiConfig;
 use crate::global::{ERROR_STYLE, INSTRUCTIONS_STYLE};
+use crate::utils::centered_rect;
 use crate::view::app::AnimeToRead;
 use crate::view::tasks::anime::{DownloadAllEpisodes, DownloadSingleEpisode, download_all_episodes, download_single_episode};
 use crate::view::widgets::Component;
@@ -69,6 +71,10 @@ fn episode_number_matches(value: &str, target: &str) -> bool {
     }
 }
 
+// Episode catalogs are loaded once and kept in the virtualized list widget. This avoids
+// network-bound page changes while still allowing very long-running shows to scroll smoothly.
+const EPISODE_CATALOG_LIMIT: u32 = 10_000;
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum AnimePageActions {
     GoToReadBookmarkedEpisode,
@@ -88,10 +94,7 @@ pub enum AnimePageActions {
     ScrollDownAvailbleLanguages,
     ScrollUpAvailbleLanguages,
     SearchByLanguage,
-    SearchNextEpisodePage,
-    SearchPreviousEpisodePage,
     BookMarkEpisodeSelected,
-    JumpToEpisode(char),
 }
 
 #[derive(Debug, PartialEq, EnumIs)]
@@ -146,8 +149,7 @@ where
     anime_tracker: Option<S>,
     anime_provider: Arc<T>,
     episode_jump_buffer: String,
-    last_episode_jump_at: Option<Instant>,
-    pending_episode_selection: Option<String>,
+    is_episode_jump_open: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -174,7 +176,7 @@ where
         let episode_language = anime
             .languages
             .iter()
-            .find(|lang| *lang == Languages::get_preferred_lang())
+            .find(|lang| **lang == Languages::get_preferred_lang())
             .or_else(|| anime.languages.first())
             .cloned();
 
@@ -202,8 +204,7 @@ where
                 language: episode_language.unwrap_or_default(),
             },
             episode_jump_buffer: String::new(),
-            last_episode_jump_at: None,
-            pending_episode_selection: None,
+            is_episode_jump_open: false,
         }
     }
 
@@ -231,7 +232,9 @@ where
             BookmarkPhase::NotSearching => {},
             BookmarkPhase::SearchingFromApi => {
                 let loader = Throbber::default()
-                    .label("Buscando episódio salvo".to_span().style(*INSTRUCTIONS_STYLE))
+                    .label(
+                        Span::raw(text("Buscando episódio salvo", "Loading saved episode").to_string()).style(*INSTRUCTIONS_STYLE),
+                    )
                     .throbber_set(throbber_widgets_tui::BRAILLE_SIX)
                     .use_type(throbber_widgets_tui::WhichUse::Spin);
 
@@ -268,14 +271,14 @@ where
 
         let [anime_information_area, anime_episodes_area] = layout.areas(area);
 
-        let statistics = Span::raw(format!("Nota ⭐ {} ", self.anime.rating));
+        let statistics = Span::raw(format!("{} ⭐ {} ", text("Nota", "Rating"), self.anime.rating));
 
         let authors = match &self.anime.author {
-            Some(author) => format!("Autor: {} ", author.name),
+            Some(author) => format!("{}: {} ", text("Autor", "Author"), author.name),
             None => String::new(),
         };
         let artist = match &self.anime.artist {
-            Some(artist) => format!("Artista: {} ", artist.name),
+            Some(artist) => format!("{}: {} ", text("Artista", "Artist"), artist.name),
             None => String::new(),
         };
 
@@ -321,34 +324,26 @@ where
 
         match self.episodes.as_mut() {
             Some(episodes) => {
-                let tota_pages = episodes.pagination.get_total_pages();
-                let page = format!("Página {}/{}", episodes.pagination.current_page, tota_pages);
-                let total = format!("{} episódios", episodes.pagination.total_items);
+                let total = format!("{} {}", episodes.pagination.total_items, text("episódios", "episodes"));
 
                 let mut episode_instructions = vec![
-                    "Mover ".into(),
+                    text("Mover ", "Move ").into(),
                     Span::raw(" <j>/<k> ").style(*INSTRUCTIONS_STYLE),
-                    " Reproduzir ".into(),
+                    text(" Reproduzir ", " Play ").into(),
                     Span::raw(" <Enter> ").style(*INSTRUCTIONS_STYLE),
-                    " Continuar ".into(),
+                    text(" Continuar ", " Resume ").into(),
                     Span::raw(" <Tab> ").style(*INSTRUCTIONS_STYLE),
+                    text(" Ir ao episódio ", " Go to episode ").into(),
+                    Span::raw(" <f> ").style(*INSTRUCTIONS_STYLE),
                 ];
                 if area.width >= 105 {
-                    episode_instructions.push(" Alterar ordem ".into());
+                    episode_instructions.push(text(" Alterar ordem ", " Change order ").into());
                     episode_instructions.push(Span::raw(" <t> ").style(*INSTRUCTIONS_STYLE));
                 }
 
-                let mut bottom_instructions: Vec<Span<'_>> = vec![
-                    page.into(),
-                    " | ".into(),
-                    total.into(),
-                    " Próxima ".into(),
-                    "<w>".to_span().style(*INSTRUCTIONS_STYLE),
-                    " Anterior ".into(),
-                    "<b>".to_span().style(*INSTRUCTIONS_STYLE),
-                ];
+                let mut bottom_instructions: Vec<Span<'_>> = vec![total.into()];
                 if !self.bookmark_state.auto_bookmark && area.width >= 100 {
-                    bottom_instructions.push(" Salvar progresso ".into());
+                    bottom_instructions.push(text(" Salvar progresso ", " Save progress ").into());
                     bottom_instructions.push("<m>".to_span().style(*INSTRUCTIONS_STYLE));
                 }
 
@@ -364,9 +359,13 @@ where
 
             None => {
                 let title: Span<'_> = if self.state == PageState::EpisodesNotFound {
-                    "Não foi possível carregar os episódios; tente novamente".to_span().style(*ERROR_STYLE)
+                    Span::raw(
+                        text("Não foi possível carregar os episódios; tente novamente", "Could not load episodes; try again")
+                            .to_string(),
+                    )
+                    .style(*ERROR_STYLE)
                 } else {
-                    "Buscando episódios".to_span()
+                    Span::raw(text("Buscando episódios", "Loading episodes").to_string())
                 };
 
                 Block::bordered().title(title).render(area, buf);
@@ -382,16 +381,16 @@ where
         let layout = Layout::horizontal([Constraint::Percentage(40), Constraint::Percentage(60)]);
         let [sorting_area, language_area] = layout.areas(area);
 
-        let order_title = format!("Ordem: {} ", match (self.episode_filters.order, area.width < 100) {
+        let order_title = format!("{}: {} ", text("Ordem", "Order"), match (self.episode_filters.order, area.width < 100) {
             (EpisodeOrderBy::Descending, true) => "Desc",
             (EpisodeOrderBy::Ascending, true) => "Asc",
-            (EpisodeOrderBy::Descending, false) => "Decrescente",
-            (EpisodeOrderBy::Ascending, false) => "Crescente",
+            (EpisodeOrderBy::Descending, false) => text("Decrescente", "Descending"),
+            (EpisodeOrderBy::Ascending, false) => text("Crescente", "Ascending"),
         });
 
         let mut order_line = vec![order_title.into(), Span::raw("<t>").style(*INSTRUCTIONS_STYLE)];
         if area.width >= 100 {
-            order_line.insert(1, " Alterar: ".into());
+            order_line.insert(1, text(" Alterar: ", " Change: ").into());
         }
         Paragraph::new(Line::from(order_line)).render(sorting_area, buf);
 
@@ -400,11 +399,11 @@ where
         if self.is_list_languages_open {
             Clear.render(languages_list_area, buf);
             let instructions = Line::from(vec![
-                "Fechar".into(),
+                text("Fechar", "Close").into(),
                 Span::raw(" <Esc> ").style(*INSTRUCTIONS_STYLE),
-                "Subir/Descer".into(),
+                text("Subir/Descer", "Up/Down").into(),
                 Span::raw(" <k><j> ").style(*INSTRUCTIONS_STYLE),
-                "Buscar ".into(),
+                text("Buscar ", "Search ").into(),
                 Span::raw("<s>").style(*INSTRUCTIONS_STYLE),
             ]);
 
@@ -419,11 +418,11 @@ where
 
             StatefulWidget::render(available_language_list, languages_list_area, buf, &mut self.available_languages_state);
         } else {
-            let label = if area.width < 100 { "Áudio: " } else { "Idioma: " };
+            let label = if area.width < 100 { text("Áudio: ", "Audio: ") } else { text("Idioma: ", "Language: ") };
             let mut language_line =
                 vec![label.into(), self.episode_filters.language.as_emoji().into(), " ".into(), "<l>".bold().yellow()];
             if area.width >= 100 {
-                language_line.insert(3, "Disponíveis: ".into());
+                language_line.insert(3, text("Disponíveis: ", "Available: ").into());
             }
             Paragraph::new(Line::from(language_line)).render(language_area, buf);
         }
@@ -440,7 +439,26 @@ where
     }
 
     fn handle_key_events(&mut self, key_event: KeyEvent) {
-        if self.is_list_languages_open {
+        if self.is_episode_jump_open {
+            match key_event.code {
+                KeyCode::Char(digit) if digit.is_ascii_digit() => {
+                    if self.episode_jump_buffer.len() < 6 {
+                        self.episode_jump_buffer.push(digit);
+                    }
+                },
+                KeyCode::Backspace => {
+                    self.episode_jump_buffer.pop();
+                },
+                KeyCode::Enter => {
+                    self.jump_to_episode();
+                },
+                KeyCode::Esc | KeyCode::Char('f') => {
+                    self.episode_jump_buffer.clear();
+                    self.is_episode_jump_open = false;
+                },
+                _ => {},
+            }
+        } else if self.is_list_languages_open {
             match key_event.code {
                 KeyCode::Char('j') | KeyCode::Down => {
                     self.local_action_tx.send(AnimePageActions::ScrollDownAvailbleLanguages).ok();
@@ -493,20 +511,8 @@ where
                     KeyCode::Char('r') | KeyCode::Enter => {
                         self.local_action_tx.send(AnimePageActions::ReadEpisode).ok();
                     },
-                    KeyCode::Char('d') => {
-                        self.local_action_tx.send(AnimePageActions::DownloadEpisode).ok();
-                    },
-                    KeyCode::Char('a') => {
-                        self.local_action_tx.send(AnimePageActions::AskDownloadAllEpisodes).ok();
-                    },
                     KeyCode::Char('l') => {
                         self.local_action_tx.send(AnimePageActions::ToggleAvailableLanguagesList).ok();
-                    },
-                    KeyCode::Char('w') => {
-                        self.local_action_tx.send(AnimePageActions::SearchNextEpisodePage).ok();
-                    },
-                    KeyCode::Char('b') => {
-                        self.local_action_tx.send(AnimePageActions::SearchPreviousEpisodePage).ok();
                     },
                     KeyCode::Char('m') => {
                         if !self.bookmark_state.auto_bookmark {
@@ -516,8 +522,9 @@ where
                     KeyCode::Tab => {
                         self.local_action_tx.send(AnimePageActions::GoToReadBookmarkedEpisode).ok();
                     },
-                    KeyCode::Char(digit) if digit.is_ascii_digit() => {
-                        self.local_action_tx.send(AnimePageActions::JumpToEpisode(digit)).ok();
+                    KeyCode::Char('f') => {
+                        self.episode_jump_buffer.clear();
+                        self.is_episode_jump_open = true;
                     },
 
                     _ => {},
@@ -552,48 +559,29 @@ where
 
     fn clear_episode_jump(&mut self) {
         self.episode_jump_buffer.clear();
-        self.last_episode_jump_at = None;
-        self.pending_episode_selection = None;
     }
 
-    fn queue_episode_jump(&mut self, digit: char) {
-        const INPUT_TIMEOUT: Duration = Duration::from_millis(900);
-        if self.last_episode_jump_at.is_none_or(|last| last.elapsed() > INPUT_TIMEOUT) {
-            self.episode_jump_buffer.clear();
+    fn jump_to_episode(&mut self) {
+        let target = self.episode_jump_buffer.trim().to_string();
+        if target.is_empty() {
+            return;
         }
-        self.episode_jump_buffer.push(digit);
-        self.last_episode_jump_at = Some(Instant::now());
-
-        let target = self.episode_jump_buffer.clone();
-        if let Some(episodes) = self.episodes.as_mut() {
-            if let Some(index) = episodes
+        if let Some(episodes) = self.episodes.as_mut()
+            && let Some(index) = episodes
                 .widget
                 .episodes
                 .iter()
                 .position(|item| episode_number_matches(&item.episode.episode_number, &target))
-            {
-                episodes.state.select(Some(index));
-                self.pending_episode_selection = None;
-                return;
-            }
-
-            let Ok(number) = target.parse::<u32>() else {
-                return;
-            };
-            if number == 0 || number > episodes.pagination.total_items {
-                return;
-            }
-            let index = match self.episode_filters.order {
-                EpisodeOrderBy::Ascending => number.saturating_sub(1),
-                EpisodeOrderBy::Descending => episodes.pagination.total_items.saturating_sub(number),
-            };
-            let target_page = index / episodes.pagination.items_per_page + 1;
-            if target_page != episodes.pagination.current_page {
-                episodes.pagination.current_page = target_page;
-                self.pending_episode_selection = Some(target);
-                self.search_episodes();
-            }
+        {
+            episodes.state.select(Some(index));
+            self.is_episode_jump_open = false;
+            return;
         }
+        self.is_episode_jump_open = false;
+    }
+
+    pub fn is_typing_episode_search(&self) -> bool {
+        self.is_episode_jump_open
     }
 
     fn scroll_language_down(&mut self) {
@@ -666,32 +654,13 @@ where
         }
     }
 
-    fn search_next_episodes(&mut self) {
-        if let Some(episodes) = self.episodes.as_mut()
-            && episodes.pagination.can_go_next_page()
-        {
-            episodes.pagination.go_next_page();
-            self.search_episodes();
-        }
-    }
-
-    fn search_previous_episodes(&mut self) {
-        if let Some(episodes) = self.episodes.as_mut()
-            && episodes.pagination.can_go_previous_page()
-        {
-            episodes.pagination.go_previous_page();
-            self.search_episodes();
-        }
-    }
-
     fn search_episodes(&mut self) {
         self.state = PageState::SearchingEpisodes;
         let anime_id = self.anime.id.clone();
         let tx = self.local_event_tx.clone();
         let client = Arc::clone(&self.anime_provider);
 
-        let pagination =
-            if let Some(episodes) = self.episodes.as_ref() { episodes.pagination.clone() } else { Pagination::default() };
+        let pagination = Pagination::from_first_page(EPISODE_CATALOG_LIMIT);
         let filters = self.episode_filters.clone();
 
         self.tasks.spawn(async move {
@@ -888,30 +857,13 @@ where
                 let mut list_state = tui_widget_list::ListState::default();
 
                 let episode_widget = EpisodesListWidget::from_response(response.episodes);
-                let selected = self
-                    .pending_episode_selection
-                    .take()
-                    .and_then(|target| {
-                        episode_widget
-                            .episodes
-                            .iter()
-                            .position(|item| episode_number_matches(&item.episode.episode_number, &target))
-                    })
-                    .unwrap_or(0);
-                list_state.select((!episode_widget.episodes.is_empty()).then_some(selected));
+                list_state.select((!episode_widget.episodes.is_empty()).then_some(0));
 
-                let episodes = match &self.episodes {
-                    Some(episodes) => Some(EpisodesData {
-                        state: list_state,
-                        widget: episode_widget,
-                        pagination: episodes.pagination.clone(),
-                    }),
-                    None => Some(EpisodesData {
-                        state: list_state,
-                        widget: episode_widget,
-                        pagination: Pagination::from_total_items(response.total_episodes),
-                    }),
-                };
+                let episodes = Some(EpisodesData {
+                    state: list_state,
+                    widget: episode_widget,
+                    pagination: Pagination::new(1, response.total_episodes, EPISODE_CATALOG_LIMIT),
+                });
 
                 self.episodes = episodes;
                 self.local_event_tx.send(AnimePageEvents::CheckEpisodeStatus).ok();
@@ -1063,7 +1015,7 @@ where
 
     fn track_anime(&self, tracker: Option<S>, anime_title: String, episode_number: u32, installment_number: Option<u32>) {
         let tx = self.local_event_tx.clone();
-        track_anime(tracker, anime_title, episode_number, installment_number, move |error| {
+        track_anime(tracker, anime_title, episode_number, installment_number, false, move |error| {
             tx.send(AnimePageEvents::TrackingFailed(error)).ok();
         });
     }
@@ -1167,6 +1119,20 @@ where
 
         self.render_cover(cover_area, frame.buffer_mut());
         self.render_anime_information(information_area, frame);
+
+        if self.is_episode_jump_open {
+            let popup = centered_rect(area, 44, 20);
+            Clear.render(popup, frame.buffer_mut());
+            Paragraph::new(self.episode_jump_buffer.as_str())
+                .block(Block::bordered().title(Line::from(vec![
+                    text("Ir ao episódio  ", "Go to episode  ").into(),
+                    "<Enter>".to_span().style(*INSTRUCTIONS_STYLE),
+                    text(" confirmar  ", " confirm  ").into(),
+                    "<Esc>".to_span().style(*INSTRUCTIONS_STYLE),
+                    text(" cancelar", " cancel").into(),
+                ])))
+                .render(popup, frame.buffer_mut());
+        }
     }
 
     fn update(&mut self, action: Self::Actions) {
@@ -1194,8 +1160,6 @@ where
             AnimePageActions::CancelDownloadAll => self.cancel_download_all_episodes(),
             AnimePageActions::AskDownloadAllEpisodes => self.ask_download_all_episodes(),
             AnimePageActions::ConfirmDownloadAll => self.confirm_download_all_episodes(),
-            AnimePageActions::SearchPreviousEpisodePage => self.search_previous_episodes(),
-            AnimePageActions::SearchNextEpisodePage => self.search_next_episodes(),
             AnimePageActions::ScrollDownAvailbleLanguages => self.scroll_language_down(),
             AnimePageActions::ScrollUpAvailbleLanguages => self.scroll_language_up(),
             AnimePageActions::ToggleAvailableLanguagesList => self.toggle_available_languages_list(),
@@ -1213,7 +1177,6 @@ where
             },
 
             AnimePageActions::DownloadEpisode => self.download_episode_selected(),
-            AnimePageActions::JumpToEpisode(digit) => self.queue_episode_jump(digit),
         }
     }
 
@@ -1301,17 +1264,11 @@ mod test {
 
         assert_eq!(AnimePageActions::ToggleOrder, action);
 
-        // Go next episode page
+        // Page navigation is intentionally disabled: the episode list is continuous.
         press_key(&mut anime_page, KeyCode::Char('w'));
-        let action = anime_page.local_action_rx.recv().await.unwrap();
-
-        assert_eq!(AnimePageActions::SearchNextEpisodePage, action);
-
-        // Go previous episode page
+        assert!(anime_page.local_action_rx.try_recv().is_err());
         press_key(&mut anime_page, KeyCode::Char('b'));
-        let action = anime_page.local_action_rx.recv().await.unwrap();
-
-        assert_eq!(AnimePageActions::SearchPreviousEpisodePage, action);
+        assert!(anime_page.local_action_rx.try_recv().is_err());
 
         // Open available_languages list
         press_key(&mut anime_page, KeyCode::Char('l'));
@@ -1347,35 +1304,11 @@ mod test {
 
         anime_page.toggle_available_languages_list();
 
-        // download episode
+        // Download commands stay disabled until a real video downloader exists.
         press_key(&mut anime_page, KeyCode::Char('d'));
-        let action = anime_page.local_action_rx.recv().await.unwrap();
-
-        assert_eq!(AnimePageActions::DownloadEpisode, action);
-
-        // start download all episode proccess
+        assert!(anime_page.local_action_rx.try_recv().is_err());
         press_key(&mut anime_page, KeyCode::Char('a'));
-        let action = anime_page.local_action_rx.recv().await.unwrap();
-
-        assert_eq!(AnimePageActions::AskDownloadAllEpisodes, action);
-
-        anime_page.ask_download_all_episodes();
-
-        // confirm download all episodes
-        press_key(&mut anime_page, KeyCode::Enter);
-        let action = anime_page.local_action_rx.recv().await.unwrap();
-
-        assert_eq!(AnimePageActions::ConfirmDownloadAll, action);
-
-        anime_page.confirm_download_all_episodes();
-
-        // cancel download all episodes operation
-        press_key(&mut anime_page, KeyCode::Esc);
-        let action = anime_page.local_action_rx.recv().await.unwrap();
-
-        assert_eq!(AnimePageActions::CancelDownloadAll, action);
-
-        anime_page.cancel_download_all_episodes();
+        assert!(anime_page.local_action_rx.try_recv().is_err());
 
         // read a episode
         press_key(&mut anime_page, KeyCode::Char('r'));
@@ -1385,38 +1318,29 @@ mod test {
     }
 
     #[tokio::test]
-    async fn typing_an_episode_number_selects_it_and_opens_its_page() {
+    async fn typing_an_episode_number_selects_it_in_the_continuous_list() {
         let mut anime_page: AnimePage<MockAnimePageProvider, TrackerTest> =
             AnimePage::new(Anime::default(), None, MockAnimePageProvider::new().into());
-        let first_page = (1..=16)
+        let all_episodes = (1..=40)
             .map(|number| Episode {
                 episode_number: number.to_string(),
                 ..Episode::default()
             })
             .collect();
         anime_page.load_episodes(Some(GetEpisodesResponse {
-            episodes: first_page,
+            episodes: all_episodes,
             total_episodes: 40,
         }));
 
-        anime_page.queue_episode_jump('3');
-        assert_eq!(2, anime_page.get_index_episode_selected());
+        press_key(&mut anime_page, KeyCode::Char('f'));
+        assert!(anime_page.is_typing_episode_search());
 
-        anime_page.queue_episode_jump('3');
-        assert_eq!(3, anime_page.get_episode_data().pagination.current_page);
+        press_key(&mut anime_page, KeyCode::Char('3'));
+        press_key(&mut anime_page, KeyCode::Char('3'));
+        press_key(&mut anime_page, KeyCode::Enter);
 
-        let third_page = (33..=40)
-            .map(|number| Episode {
-                episode_number: number.to_string(),
-                ..Episode::default()
-            })
-            .collect();
-        anime_page.load_episodes(Some(GetEpisodesResponse {
-            episodes: third_page,
-            total_episodes: 40,
-        }));
-
-        assert_eq!(0, anime_page.get_index_episode_selected());
+        assert_eq!(1, anime_page.get_episode_data().pagination.current_page);
+        assert_eq!(32, anime_page.get_index_episode_selected());
         assert_eq!("33", anime_page._get_current_selected_episode().unwrap().episode.episode_number);
     }
 
@@ -1503,16 +1427,6 @@ mod test {
         anime_page.update(action);
 
         assert_eq!(0, anime_page.get_index_episode_selected());
-
-        let action = AnimePageActions::SearchNextEpisodePage;
-        anime_page.update(action);
-
-        assert_eq!(2, anime_page.get_episode_data().pagination.current_page);
-
-        let action = AnimePageActions::SearchPreviousEpisodePage;
-        anime_page.update(action);
-
-        assert_eq!(1, anime_page.get_episode_data().pagination.current_page);
 
         let action = AnimePageActions::ToggleAvailableLanguagesList;
         anime_page.update(action);

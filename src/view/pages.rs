@@ -5,6 +5,7 @@ pub mod feed;
 pub mod home;
 pub mod player;
 pub mod search;
+pub mod settings;
 
 #[derive(Debug, Clone, Copy, Default, FromRepr, Display, EnumIter, EnumCount, PartialEq, Eq, PartialOrd, Ord)]
 pub enum SelectedPage {
@@ -14,4 +15,5 @@ pub enum SelectedPage {
     Home,
     Search,
     Feed,
+    Settings,
 }

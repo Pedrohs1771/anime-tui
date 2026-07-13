@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crossterm::event::{KeyCode, KeyEvent, MouseEvent, MouseEventKind};
+use futures::stream::{FuturesUnordered, StreamExt};
 use image::DynamicImage;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -17,6 +18,7 @@ use tokio::task::JoinSet;
 use crate::backend::anilist_catalog::{AniListCatalog, DiscoveryAnime, DiscoveryKind, DiscoveryPage};
 use crate::backend::anime_provider::{Anime, FeedPageProvider};
 use crate::backend::error_log::write_to_error_log;
+use crate::backend::preferences::{self, InterfaceLanguage};
 use crate::backend::translation::PortugueseTranslator;
 use crate::backend::tui::Events;
 use crate::common::ImageState;
@@ -80,6 +82,8 @@ where
     translator: PortugueseTranslator,
     requested_translations: HashSet<u32>,
     translated_descriptions: HashMap<u32, String>,
+    original_descriptions: HashMap<u32, String>,
+    active_language: InterfaceLanguage,
 }
 
 impl<T> Feed<T>
@@ -115,6 +119,8 @@ where
             translator: PortugueseTranslator::new(),
             requested_translations: HashSet::new(),
             translated_descriptions: HashMap::new(),
+            original_descriptions: HashMap::new(),
+            active_language: preferences::get().interface_language,
         }
     }
 
@@ -191,6 +197,9 @@ where
         self.page = page.page;
         self.has_next_page = page.has_next_page;
         for anime in &mut page.items {
+            self.original_descriptions
+                .entry(anime.anilist_id)
+                .or_insert_with(|| anime.description.clone());
             if let Some(translated) = self.translated_descriptions.get(&anime.anilist_id) {
                 anime.description.clone_from(translated);
             }
@@ -277,6 +286,9 @@ where
     }
 
     fn request_selected_translation(&mut self) {
+        if preferences::get().interface_language == InterfaceLanguage::English {
+            return;
+        }
         let Some(anime) = self.items.get(self.selected) else {
             return;
         };
@@ -300,6 +312,24 @@ where
         self.translated_descriptions.insert(id, translated.clone());
         if let Some(anime) = self.items.iter_mut().find(|anime| anime.anilist_id == id) {
             anime.description = translated;
+        }
+    }
+
+    fn sync_language(&mut self) {
+        let language = preferences::get().interface_language;
+        if language == self.active_language {
+            return;
+        }
+        self.active_language = language;
+        match language {
+            InterfaceLanguage::Portuguese => self.request_selected_translation(),
+            InterfaceLanguage::English => {
+                for anime in &mut self.items {
+                    if let Some(original) = self.original_descriptions.get(&anime.anilist_id) {
+                        anime.description.clone_from(original);
+                    }
+                }
+            },
         }
     }
 
@@ -339,26 +369,34 @@ where
         self.state = FeedState::ResolvingPlayback;
         self.error_message = None;
         let id = selected.anilist_id;
-        let title = selected.search_title.clone();
+        let titles = selected.search_titles.clone();
         let tx = self.local_event_tx.clone();
         self.tasks.spawn(async move {
-            match provider.find_anime_by_title(&title).await {
-                Ok(Some(anime)) => {
-                    tx.send(FeedEvents::ResolveAnime(id, Some(Box::new(anime)), None)).ok();
-                },
-                Ok(None) => {
-                    tx.send(FeedEvents::ResolveAnime(
-                        id,
-                        None,
-                        Some("Este título ainda não foi encontrado nas fontes PT-BR disponíveis.".to_string()),
-                    ))
-                    .ok();
-                },
-                Err(error) => {
-                    write_to_error_log(error.to_string().into());
-                    tx.send(FeedEvents::ResolveAnime(id, None, Some(error.to_string()))).ok();
-                },
+            let mut requests = FuturesUnordered::new();
+            for title in titles.into_iter().take(6) {
+                let provider = Arc::clone(&provider);
+                requests.push(async move { provider.find_anime_by_title(&title).await.map_err(|error| error.to_string()) });
             }
+            let mut last_error = None;
+            while let Some(result) = requests.next().await {
+                match result {
+                    Ok(Some(anime)) => {
+                        tx.send(FeedEvents::ResolveAnime(id, Some(Box::new(anime)), None)).ok();
+                        return;
+                    },
+                    Ok(None) => {},
+                    Err(error) => last_error = Some(error),
+                }
+            }
+            if let Some(error) = last_error {
+                write_to_error_log(error.clone().into());
+            }
+            tx.send(FeedEvents::ResolveAnime(
+                id,
+                None,
+                Some("Este título ainda não foi encontrado nas fontes disponíveis.".to_string()),
+            ))
+            .ok();
         });
     }
 
@@ -433,16 +471,20 @@ where
             DiscoveryKind::Popular => 1,
             DiscoveryKind::TopRated => 2,
         };
-        Tabs::new(["🔥 Em alta", "👁 Mais vistos", "⭐ Melhor avaliados"])
-            .select(selected)
-            .highlight_style(Style::default().yellow().bold())
-            .divider("  ")
-            .block(Block::bordered().title(Line::from(vec![
-                "Descobrir no AniList  ".bold(),
-                "trocar ".into(),
-                Span::styled("<Tab>", *INSTRUCTIONS_STYLE),
-            ])))
-            .render(area, frame.buffer_mut());
+        Tabs::new([
+            format!("🔥 {}", preferences::text("Em alta", "Trending")),
+            format!("👁 {}", preferences::text("Mais vistos", "Most popular")),
+            format!("⭐ {}", preferences::text("Melhor avaliados", "Top rated")),
+        ])
+        .select(selected)
+        .highlight_style(Style::default().yellow().bold())
+        .divider("  ")
+        .block(Block::bordered().title(Line::from(vec![
+            preferences::text("Descobrir no AniList  ", "Discover on AniList  ").bold(),
+            preferences::text("trocar ", "switch ").into(),
+            Span::styled("<Tab>", *INSTRUCTIONS_STYLE),
+        ])))
+        .render(area, frame.buffer_mut());
     }
 
     fn render_status(&mut self, area: Rect, frame: &mut Frame<'_>) {
@@ -453,11 +495,11 @@ where
                 .render(area, buf);
         } else if matches!(self.state, FeedState::Loading | FeedState::ResolvingPlayback) {
             let label = if self.state == FeedState::ResolvingPlayback {
-                "Procurando versão PT-BR reproduzível no MPV…"
+                preferences::text("Procurando versão reproduzível no MPV…", "Looking for a playable MPV version…")
             } else if self.items.is_empty() {
-                "Montando seu feed pelo AniList…"
+                preferences::text("Montando seu feed pelo AniList…", "Building your AniList feed…")
             } else {
-                "Carregando mais animes…"
+                preferences::text("Carregando mais animes…", "Loading more anime…")
             };
             StatefulWidget::render(
                 Throbber::default()
@@ -480,6 +522,7 @@ where
     type Actions = FeedActions;
 
     fn render(&mut self, area: Rect, frame: &mut Frame<'_>) {
+        self.sync_language();
         let [tabs, status, body] =
             Layout::vertical([Constraint::Length(3), Constraint::Length(2), Constraint::Fill(1)]).areas(area);
         self.render_header(tabs, frame);
@@ -590,6 +633,7 @@ mod tests {
             anilist_id: 1,
             title: "Anime".into(),
             search_title: "Anime".into(),
+            search_titles: vec!["Anime".into()],
             description: String::new(),
             cover_url: String::new(),
             cover_color: None,

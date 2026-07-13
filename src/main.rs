@@ -33,6 +33,18 @@ use self::backend::tui::run_app;
 use self::cli::CliArgs;
 use self::config::AnimeTuiConfig;
 
+/// Restores the alternate screen, cursor and mouse mode even when the TUI
+/// returns an error or unwinds. `std::process::exit` must not be used after the
+/// guard is created because it skips destructors.
+struct TerminalGuard;
+
+impl Drop for TerminalGuard {
+    fn drop(&mut self) {
+        ratatui::restore();
+        stdout().execute(DisableMouseCapture).ok();
+    }
+}
+
 mod backend;
 mod cli;
 mod common;
@@ -100,6 +112,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     color_eyre::install()?;
     stdout().execute(EnableMouseCapture)?;
+    let _terminal_guard = TerminalGuard;
 
     logger.inform(format!("Using {selected_provider} provider"));
 
@@ -130,8 +143,5 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
     }
 
-    ratatui::restore();
-    stdout().execute(DisableMouseCapture)?;
-
-    std::process::exit(0);
+    Ok(())
 }

@@ -23,9 +23,12 @@ use crate::view::widgets::StatefulWidgetFrame;
 
 pub mod anime_fire;
 pub mod animes_online;
+pub mod english;
 pub mod filters;
 pub mod fixture;
 pub mod pt_br;
+
+use super::stream::{ProviderCapability, StreamCandidate};
 
 #[derive(Debug, Default, PartialEq, Eq, Clone, Serialize, Deserialize)]
 pub enum InstallmentKind {
@@ -151,10 +154,10 @@ pub enum AnimeStatus {
 impl From<AnimeStatus> for Span<'_> {
     fn from(value: AnimeStatus) -> Self {
         match value {
-            AnimeStatus::Hiatus => Span::raw(" 🟡 em hiato"),
-            AnimeStatus::Ongoing => Span::raw(" 🟢 em lançamento"),
-            AnimeStatus::Cancelled => Span::raw(" 🟠 cancelado"),
-            AnimeStatus::Completed => Span::raw(" 🔵 completo"),
+            AnimeStatus::Hiatus => Span::raw(crate::backend::preferences::text(" 🟡 em hiato", " 🟡 hiatus")),
+            AnimeStatus::Ongoing => Span::raw(crate::backend::preferences::text(" 🟢 em lançamento", " 🟢 releasing")),
+            AnimeStatus::Cancelled => Span::raw(crate::backend::preferences::text(" 🟠 cancelado", " 🟠 cancelled")),
+            AnimeStatus::Completed => Span::raw(crate::backend::preferences::text(" 🔵 completo", " 🔵 completed")),
         }
     }
 }
@@ -249,12 +252,29 @@ impl Languages {
         Self::iter().filter(|lan| *lan != Self::Unkown)
     }
 
-    pub fn get_preferred_lang() -> &'static Languages {
-        PREFERRED_LANGUAGE.get_or_init(Self::default)
+    pub fn get_preferred_lang() -> Languages {
+        if let Some(language) = PREFERRED_LANGUAGE.get().copied() {
+            return language;
+        }
+        match crate::backend::preferences::get().audio_preference {
+            crate::backend::preferences::AudioPreference::EnglishAutomatic
+            | crate::backend::preferences::AudioPreference::EnglishDubbed
+            | crate::backend::preferences::AudioPreference::EnglishSubbed => Self::English,
+            _ => Self::BrazilianPortuguese,
+        }
     }
 
     pub fn as_human_readable(self) -> String {
-        self.to_string()
+        if crate::backend::preferences::get().interface_language == crate::backend::preferences::InterfaceLanguage::English {
+            match self {
+                Self::BrazilianPortuguese => "Brazilian Portuguese".to_string(),
+                Self::Portuguese => "Portuguese".to_string(),
+                Self::English => "English".to_string(),
+                _ => self.to_string(),
+            }
+        } else {
+            self.to_string()
+        }
     }
 
     pub fn as_iso_code(self) -> &'static str {
@@ -265,7 +285,7 @@ impl Languages {
             Self::Romanian => "ro",
             Self::Hungarian => "hu",
             Self::Hebrew => "he",
-            Self::Filipino => "fi",
+            Self::Filipino => "fil",
             Self::Catalan => "ca",
             Self::Hindi => "hi",
             Self::Indonesian => "id",
@@ -278,25 +298,25 @@ impl Languages {
             Self::Korean => "ko",
             Self::German => "de",
             Self::Arabic => "ar",
-            Self::BrazilianPortuguese => "pt-br",
+            Self::BrazilianPortuguese => "pt-BR",
             Self::Portuguese => "pt",
             Self::Russian => "ru",
             Self::Burmese => "my",
             Self::Croatian => "hr",
-            Self::SpanishLa => "es-la",
+            Self::SpanishLa => "es-419",
             Self::Bulgarian => "bg",
             Self::Ukrainian => "uk",
             Self::Vietnamese => "vi",
-            Self::TraditionalChinese => "zh-hk",
+            Self::TraditionalChinese => "zh-Hant",
             Self::Italian => "it",
-            Self::SimplifiedChinese => "zh",
+            Self::SimplifiedChinese => "zh-Hans",
             Self::Thai => "th",
             Languages::Unkown => "",
         }
     }
 
     pub fn try_from_iso_code(code: &str) -> Option<Self> {
-        Self::iter().find(|lang| lang.as_iso_code() == code)
+        Self::iter().find(|lang| lang.as_iso_code().eq_ignore_ascii_case(code))
     }
 }
 
@@ -550,6 +570,43 @@ pub struct EpisodeToRead {
     pub video_quality: Option<String>,
     /// Human-readable provider/host used for the resolved direct stream.
     pub video_source: Option<String>,
+    /// Ordered candidates already resolved by playback adapters. The first
+    /// healthy candidate is preferred and subsequent entries are fallbacks.
+    #[serde(default)]
+    pub streams: Vec<StreamCandidate>,
+}
+
+impl EpisodeToRead {
+    pub fn playable_streams(&self) -> Vec<StreamCandidate> {
+        if !self.streams.is_empty() {
+            return self
+                .streams
+                .iter()
+                .filter(|candidate| candidate.is_directly_playable())
+                .cloned()
+                .collect();
+        }
+
+        self.pages_url
+            .iter()
+            .filter(|url| {
+                matches!(url.scheme(), "http" | "https" | "file")
+                    && !url.as_str().contains("blogger.com/video")
+                    && !url.path().contains("/episodio/")
+            })
+            .cloned()
+            .map(|url| StreamCandidate {
+                provider: self.video_source.clone().unwrap_or_else(|| "legacy".to_string()),
+                host: url.host_str().unwrap_or("local").to_string(),
+                url,
+                quality: self.video_quality.clone(),
+                audio: vec![],
+                subtitles: vec![],
+                headers: vec![],
+                expires_at: None,
+            })
+            .collect()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -721,6 +778,7 @@ impl Default for EpisodeToRead {
             pages_url: vec![],
             video_quality: None,
             video_source: None,
+            streams: vec![],
             language: Languages::default(),
             num_page_bookmarked: None,
         }
@@ -943,6 +1001,10 @@ pub trait FeedPageProvider: DecodeBytesToImage + SearchAnimeById + ProviderIdent
 /// For implementing very specific things for each anime provider
 pub trait ProviderIdentity {
     fn name(&self) -> AnimeProviders;
+
+    fn capability(&self) -> ProviderCapability {
+        ProviderCapability::Playable
+    }
 }
 
 /// Preferer anime providers which provide an api like `mangadex`, when scraping from a website

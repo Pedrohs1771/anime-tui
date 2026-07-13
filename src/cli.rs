@@ -36,6 +36,8 @@ pub enum AnilistCommand {
 
 #[derive(Subcommand, Clone)]
 pub enum Commands {
+    /// Diagnostica MPV, banco, upscale e capacidade real das fontes.
+    Doctor,
     Lang {
         #[arg(short, long)]
         print: bool,
@@ -235,6 +237,10 @@ impl CliArgs {
 
         match &self.command {
             Some(command) => match command {
+                Commands::Doctor => {
+                    crate::backend::doctor::print_report().await?;
+                    exit(0)
+                },
                 Commands::Lang { print, set } => {
                     if *print {
                         Self::print_available_languages();
@@ -287,10 +293,7 @@ impl CliArgs {
                     },
                 },
             },
-            None => {
-                PREFERRED_LANGUAGE.set(Languages::default()).unwrap();
-                Ok(())
-            },
+            None => Ok(()),
         }
     }
 }

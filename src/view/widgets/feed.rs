@@ -12,6 +12,7 @@ use tui_widget_list::PreRender;
 use crate::backend::anilist_catalog::{DiscoveryAnime, DiscoveryKind};
 use crate::backend::anime_provider::{Anime, AnimeProviders, AnimeStatus, Genres, Languages, LatestEpisode};
 use crate::backend::database::AnimeHistoryResponse;
+use crate::backend::preferences::{self, AudioPreference, text};
 use crate::common::ImageState;
 use crate::global::CURRENT_LIST_ITEM_STYLE;
 use crate::utils::display_dates_since_publication;
@@ -42,17 +43,19 @@ impl StatefulWidget for DiscoveryFeedWidget<'_> {
         let [navigation_area, card_area] = Layout::vertical([Constraint::Length(2), Constraint::Fill(1)]).areas(area);
         Paragraph::new(Line::from(vec![
             format!("{}  •  {}/{}  ", self.kind.label(), self.selected.saturating_add(1), self.items.len()).bold(),
-            "descer ".into(),
+            text("descer ", "down ").into(),
             "<j/↓> ".yellow().bold(),
-            "subir ".into(),
+            text("subir ", "up ").into(),
             "<k/↑> ".yellow().bold(),
-            "assistir ".into(),
+            text("assistir ", "watch ").into(),
             "<Enter>".yellow().bold(),
         ]))
         .render(navigation_area, buf);
 
         let Some(anime) = self.items.get(self.selected) else {
-            Block::bordered().title("Preparando recomendações…").render(card_area, buf);
+            Block::bordered()
+                .title(text("Preparando recomendações…", "Preparing recommendations…"))
+                .render(card_area, buf);
             return;
         };
 
@@ -61,8 +64,8 @@ impl StatefulWidget for DiscoveryFeedWidget<'_> {
             .border_style(Style::default().fg(accent))
             .title(Line::from(vec!["  ".into(), format!("#{}  {}", self.selected + 1, anime.title).bold(), "  ".into()]))
             .title_bottom(Line::from(vec![
-                " AniList • catálogo editorial  ".dark_gray(),
-                "Enter verifica episódios PT-BR ".yellow(),
+                text(" AniList • catálogo editorial  ", " AniList • editorial catalog  ").dark_gray(),
+                text("Enter verifica episódios disponíveis ", "Enter checks available episodes ").yellow(),
             ]))
             .render(card_area, buf);
 
@@ -83,10 +86,27 @@ impl StatefulWidget for DiscoveryFeedWidget<'_> {
             if let Some(image) = images.get_image_state(&anime.anilist_id.to_string()) {
                 Widget::render(Image::new(image.as_ref()), cover_area, buf);
             } else {
-                Block::bordered().title("Carregando capa…").render(cover_area, buf);
+                Block::bordered()
+                    .title(text("Carregando capa…", "Loading cover…"))
+                    .render(cover_area, buf);
             }
-            Paragraph::new(Line::from(vec![" 🇧🇷 PT-BR ".black().on_green().bold(), "  🎞 melhor disponível".into()]))
-                .render(badge_area, buf);
+            let preferences = preferences::get();
+            let flag = match preferences.audio_preference {
+                AudioPreference::EnglishDubbed | AudioPreference::EnglishSubbed => "🇺🇸",
+                _ => "🇧🇷",
+            };
+            Paragraph::new(Line::from(vec![
+                format!(
+                    " {flag} {}: {} ",
+                    text("Preferência", "Preference"),
+                    preferences.audio_preference.label(preferences.interface_language)
+                )
+                .black()
+                .on_green()
+                .bold(),
+                format!("  🎞 {}", text("melhor disponível", "best available")).into(),
+            ]))
+            .render(badge_area, buf);
         }
 
         let [identity_area, metrics_area, synopsis_area, footer_area] =
@@ -113,12 +133,12 @@ impl StatefulWidget for DiscoveryFeedWidget<'_> {
             .unwrap_or_else(|| "⭐ —".into());
         let episodes = anime
             .episodes
-            .map(|episodes| format!("{episodes} episódios"))
-            .unwrap_or_else(|| "episódios em atualização".into());
+            .map(|episodes| format!("{episodes} {}", text("episódios", "episodes")))
+            .unwrap_or_else(|| text("episódios em atualização", "episode count updating").into());
         Paragraph::new(Line::from(vec![
             score.yellow().bold(),
             "   ".into(),
-            format!("👥 {} na lista", compact_number(anime.popularity)).into(),
+            format!("👥 {} {}", compact_number(anime.popularity), text("na lista", "on lists")).into(),
             "   ".into(),
             format!("🔥 {}", compact_number(anime.trending)).into(),
             "   ".into(),
@@ -128,14 +148,14 @@ impl StatefulWidget for DiscoveryFeedWidget<'_> {
         .render(metrics_area, buf);
 
         Paragraph::new(anime.description.as_str())
-            .block(Block::default().borders(Borders::TOP).title(" Sinopse "))
+            .block(Block::default().borders(Borders::TOP).title(text(" Sinopse ", " Synopsis ")))
             .wrap(Wrap { trim: true })
             .render(synopsis_area, buf);
 
         Paragraph::new(Line::from(vec![
-            "Descoberto pelo AniList  ".dark_gray(),
-            "•  reprodução direta no MPV  ".into(),
-            "•  fonte PT-BR verificada ao abrir".into(),
+            text("Descoberto pelo AniList  ", "Discovered through AniList  ").dark_gray(),
+            text("•  reprodução direta no MPV  ", "•  direct MPV playback  ").into(),
+            text("•  fonte verificada ao abrir", "•  source checked when opening").into(),
         ]))
         .block(Block::default().borders(Borders::TOP))
         .render(footer_area, buf);

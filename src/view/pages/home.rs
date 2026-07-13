@@ -16,6 +16,7 @@ use tokio::task::JoinSet;
 
 use crate::backend::anime_provider::{Anime, HomePageAnimeProvider, PopularAnime, RecentlyAddedAnime};
 use crate::backend::error_log::{ErrorType, write_to_error_log};
+use crate::backend::preferences::text;
 use crate::backend::tui::Events;
 use crate::common::ImageState;
 use crate::global::INSTRUCTIONS_STYLE;
@@ -187,9 +188,9 @@ where
         let instructions = if area.width < 100 {
             Line::from(vec![
                 Span::raw("<w>/<b>").style(*INSTRUCTIONS_STYLE),
-                " mover  ".into(),
+                text(" mover  ", " move  ").into(),
                 Span::raw("<r>").style(*INSTRUCTIONS_STYLE),
-                " abrir  ".into(),
+                text(" abrir  ", " open  ").into(),
                 format!(
                     "{}/{}",
                     self.carrousel_popular_animes.current_item_visible_index.saturating_add(1),
@@ -199,11 +200,11 @@ where
             ])
         } else {
             Line::from(vec![
-                "Próximo ".into(),
+                text("Próximo ", "Next ").into(),
                 Span::raw("<w>").style(*INSTRUCTIONS_STYLE),
-                " anterior ".into(),
+                text(" anterior ", " previous ").into(),
                 Span::raw("<b>").style(*INSTRUCTIONS_STYLE),
-                " abrir ".into(),
+                text(" abrir ", " open ").into(),
                 Span::raw("<r>").style(*INSTRUCTIONS_STYLE),
                 format!(
                     " No.{} Total: {}",
@@ -215,7 +216,7 @@ where
         };
 
         Block::bordered()
-            .title(Line::from(vec!["Anime em destaque".bold()]))
+            .title(Line::from(vec![text("Anime em destaque", "Featured anime").bold()]))
             .title_bottom(instructions)
             .render(area, buf);
 
@@ -263,6 +264,11 @@ where
         self.local_event_tx.send(HomeEvents::SearchPopularNewAnimes).ok();
 
         self.local_event_tx.send(HomeEvents::SearchRecentlyAddedAnimes).ok();
+    }
+
+    pub fn refresh_for_provider_change(&mut self) {
+        self.clean_up();
+        self.init_search();
     }
 
     pub fn init_search_popular_animes_cover(&self) {
@@ -370,7 +376,7 @@ where
                         title: recent.title.clone(),
                         genres: vec![],
                         description: if recent.description.is_empty() {
-                            "Carregando sinopse completa…".to_string()
+                            text("Carregando sinopse completa…", "Loading full synopsis…").to_string()
                         } else {
                             recent.description.clone()
                         },
@@ -591,7 +597,7 @@ where
     }
 
     fn support_project(&mut self) {
-        open::that("https://github.com/josueBarretogit/anime-tui").ok();
+        open::that("https://github.com/Pedrohs1771/anime-tui").ok();
     }
 
     fn render_recently_added_animes_area(&mut self, area: Rect, buf: &mut Buffer) {
@@ -607,20 +613,20 @@ where
 
         let instructions = if recently_added_animes_area.width < 100 {
             Line::from(vec![
-                "Recentes | ".into(),
+                text("Recentes | ", "Recent | ").into(),
                 Span::raw("<h>/<l>").style(*INSTRUCTIONS_STYLE),
-                " mover  ".into(),
+                text(" mover  ", " move  ").into(),
                 Span::raw("<Enter>").style(*INSTRUCTIONS_STYLE),
-                " abrir".into(),
+                text(" abrir", " open").into(),
             ])
         } else {
             Line::from(vec![
-                "Animes adicionados recentemente | ".into(),
-                "Direita ".into(),
+                text("Animes adicionados recentemente | ", "Recently added anime | ").into(),
+                text("Direita ", "Right ").into(),
                 Span::raw("<l>").style(*INSTRUCTIONS_STYLE),
-                " Esquerda ".into(),
+                text(" Esquerda ", " Left ").into(),
                 Span::raw(" <h> ").style(*INSTRUCTIONS_STYLE),
-                " Abrir ".into(),
+                text(" Abrir ", " Open ").into(),
                 Span::raw("<Enter>").style(*INSTRUCTIONS_STYLE),
             ])
         };
@@ -641,8 +647,8 @@ where
         Widget::render(
             List::new([
                 Line::from(vec![format!("Anime-tui V{}", env!("CARGO_PKG_VERSION")).into()]),
-                Line::from(vec![format!("Fonte: {}", self.anime_provider.name()).into()]),
-                Line::from(vec!["Apoiar ".into(), "<g>".to_span().style(*INSTRUCTIONS_STYLE)]),
+                Line::from(vec![format!("{}: {}", text("Fonte", "Source"), self.anime_provider.name()).into()]),
+                Line::from(vec![text("Apoiar ", "Support ").into(), "<g>".to_span().style(*INSTRUCTIONS_STYLE)]),
             ]),
             inner,
             buf,

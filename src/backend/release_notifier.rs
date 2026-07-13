@@ -4,6 +4,7 @@ use std::time::Duration;
 use http::header::ACCEPT;
 use http::{HeaderMap, HeaderValue, StatusCode};
 use reqwest::{Client, Url};
+use semver::Version;
 use serde_json::Value;
 
 use crate::global::APP_USER_AGENT;
@@ -15,7 +16,7 @@ pub struct ReleaseNotifier {
     client: Client,
 }
 
-pub static GITHUB_URL: &str = "https://api.github.com/repos/josueBarretogit/anime-tui";
+pub static GITHUB_URL: &str = "https://api.github.com/repos/Pedrohs1771/anime-tui";
 
 impl ReleaseNotifier {
     pub fn new(github_url: Url) -> Self {
@@ -48,14 +49,17 @@ impl ReleaseNotifier {
 
         let response: Value = response.json().await?;
 
-        let response = response.get("name").cloned().unwrap();
-
-        Ok(response.as_str().unwrap().to_string())
+        response
+            .get("tag_name")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .ok_or_else(|| "GitHub release response is missing tag_name".into())
     }
 
     /// returns `true` if there is a new version
     fn new_version(&self, latest: &str, current: &str) -> bool {
-        latest != current
+        let parse = |value: &str| Version::parse(value.trim_start_matches('v'));
+        matches!((parse(latest), parse(current)), (Ok(latest), Ok(current)) if latest > current)
     }
 
     pub async fn check_new_releases(self, logger: &impl ILogger) -> Result<(), Box<dyn Error>> {
@@ -65,7 +69,7 @@ impl ReleaseNotifier {
         let current_version = format!("v{}", env!("CARGO_PKG_VERSION"));
 
         if self.new_version(&latest_release, &current_version) {
-            let github_url = format!("https://github.com/josueBarretogit/anime-tui/releases/tag/{latest_release}");
+            let github_url = format!("https://github.com/Pedrohs1771/anime-tui/releases/tag/{latest_release}");
             logger.inform(format!("There is a new version : {latest_release} to update go to the releases page: {github_url} "));
             tokio::time::sleep(Duration::from_secs(2)).await;
         } else {
@@ -99,7 +103,7 @@ mod tests {
                     .header("Accept", "application/vnd.github+json")
                     .header("User-Agent", &*APP_USER_AGENT)
                     .path_contains("releases/latest");
-                then.status(200).json_body(json!({ "name" : release }));
+                then.status(200).json_body(json!({ "tag_name" : release }));
             })
             .await;
 
@@ -136,6 +140,8 @@ mod tests {
         let new_version = notifier.new_version(latest_version, current);
 
         assert!(!new_version);
+
+        assert!(!notifier.new_version("v0.9.0", "v0.10.0"));
 
         Ok(())
     }

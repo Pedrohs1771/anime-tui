@@ -10,6 +10,7 @@ use anime_tui::SearchTerm;
 use http::{HeaderMap, HeaderValue};
 use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE};
 use reqwest::{Body, Client, StatusCode, Url};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -70,19 +71,24 @@ impl<'a> GraphqlBody for GetAnimeByTitleQuery<'a> {
 pub struct MarkAnimeAsReadQuery {
     id: u32,
     episode_count: u32,
+    completed: bool,
 }
 
 impl MarkAnimeAsReadQuery {
-    fn new(id: u32, episode_count: u32) -> Self {
-        Self { id, episode_count }
+    fn new(id: u32, episode_count: u32, completed: bool) -> Self {
+        Self {
+            id,
+            episode_count,
+            completed,
+        }
     }
 }
 
 impl GraphqlBody for MarkAnimeAsReadQuery {
     fn query(&self) -> &'static str {
         r#"
-                mutation ($id: Int, $progress: Int) {
-                  SaveMediaListEntry(mediaId: $id, progress: $progress, status: CURRENT) {
+                mutation ($id: Int, $progress: Int, $status: MediaListStatus) {
+                  SaveMediaListEntry(mediaId: $id, progress: $progress, status: $status) {
                     id
                   }
                 }
@@ -93,6 +99,7 @@ impl GraphqlBody for MarkAnimeAsReadQuery {
         json!({
             "id" : self.id,
             "progress" : self.episode_count
+            ,"status": if self.completed { "COMPLETED" } else { "CURRENT" }
         })
     }
 }
@@ -105,7 +112,7 @@ pub struct GetAnimeByTitleResponse {
 #[derive(Debug, Deserialize, Serialize, Default)]
 pub struct GetAnimeByTitleData {
     #[serde(rename = "Media")]
-    media: GetAnimeByTitleMedia,
+    media: Option<GetAnimeByTitleMedia>,
 }
 
 #[derive(Debug, Deserialize, Serialize, Default)]
@@ -114,14 +121,14 @@ pub struct GetAnimeByTitleMedia {
 }
 
 #[derive(Debug, Deserialize, Serialize, Default)]
-pub struct GetUserIdQueryResponse {
-    data: GetUserIdQueryData,
+pub struct GetViewerQueryResponse {
+    data: GetViewerQueryData,
 }
 
 #[derive(Debug, Deserialize, Serialize, Default)]
-pub struct GetUserIdQueryData {
-    #[serde(rename = "User")]
-    user: UserId,
+pub struct GetViewerQueryData {
+    #[serde(rename = "Viewer")]
+    viewer: Option<UserId>,
 }
 
 #[derive(Debug, Deserialize, Serialize, Default)]
@@ -130,21 +137,13 @@ pub struct UserId {
 }
 
 #[derive(Debug, Deserialize, Serialize, Default, Clone)]
-pub struct GetUserIdBody {
-    id: String,
-}
+pub struct GetViewerBody;
 
-impl GetUserIdBody {
-    pub fn new(id: String) -> Self {
-        Self { id }
-    }
-}
-
-impl GraphqlBody for GetUserIdBody {
+impl GraphqlBody for GetViewerBody {
     fn query(&self) -> &'static str {
         r#"
-                query User($id: Int) {
-                  User(id: $id) {
+                query {
+                  Viewer {
                     id
                   }
                 }
@@ -152,9 +151,7 @@ impl GraphqlBody for GetUserIdBody {
     }
 
     fn variables(&self) -> serde_json::Value {
-        json!({
-        "id" : self.id
-        })
+        json!({})
     }
 }
 
@@ -266,30 +263,61 @@ impl Anilist {
     }
 
     async fn check_credentials_are_valid(&self) -> Result<bool, Box<dyn Error>> {
-        let body = GetUserIdBody::new(self.client_id.clone());
-
-        let body = body.into_body();
-
-        let response = self
-            .client
-            .post(self.base_url.clone())
-            .body(body)
-            .header(AUTHORIZATION, self.access_token.clone())
-            .send()
-            .await?;
-
-        if response.status() == StatusCode::UNAUTHORIZED || response.status() == StatusCode::BAD_REQUEST {
+        if self.access_token.is_empty() {
             return Ok(false);
         }
+        let response = self.execute::<GetViewerQueryResponse>(GetViewerBody.into_body(), true).await;
+        Ok(matches!(
+            response,
+            Ok(GetViewerQueryResponse {
+                data: GetViewerQueryData { viewer: Some(_) }
+            })
+        ))
+    }
 
-        Ok(true)
+    async fn execute<T: DeserializeOwned>(&self, body: String, authenticated: bool) -> Result<T, Box<dyn Error>> {
+        let mut request = self.client.post(self.base_url.clone()).body(body);
+        if authenticated {
+            if self.access_token.is_empty() {
+                return Err("AniList authentication is required".into());
+            }
+            request = request.header(AUTHORIZATION, format!("Bearer {}", self.access_token));
+        }
+        let response = request.send().await?;
+        let status = response.status();
+        let retry_after = response
+            .headers()
+            .get("retry-after")
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_string);
+        let body = response.text().await?;
+        if status == StatusCode::TOO_MANY_REQUESTS {
+            return Err(
+                format!("AniList rate limit reached; retry after {} seconds", retry_after.as_deref().unwrap_or("60")).into()
+            );
+        }
+        if !status.is_success() {
+            return Err(format!("AniList request failed with HTTP {status}: {body}").into());
+        }
+        let value: serde_json::Value = serde_json::from_str(&body)?;
+        if let Some(errors) = value.get("errors").and_then(serde_json::Value::as_array)
+            && !errors.is_empty()
+        {
+            let messages = errors
+                .iter()
+                .filter_map(|error| error.get("message").and_then(serde_json::Value::as_str))
+                .collect::<Vec<_>>()
+                .join("; ");
+            return Err(format!("AniList GraphQL error: {messages}").into());
+        }
+        Ok(serde_json::from_value(value)?)
     }
 }
 
 impl From<GetAnimeByTitleResponse> for AnimeToTrack {
     fn from(value: GetAnimeByTitleResponse) -> Self {
         Self {
-            id: value.data.media.id.to_string(),
+            id: value.data.media.map(|media| media.id).unwrap_or_default().to_string(),
         }
     }
 }
@@ -298,62 +326,30 @@ impl AnimeTracker for Anilist {
     async fn search_anime_by_title(&self, title: SearchTerm) -> Result<Option<AnimeToTrack>, Box<dyn std::error::Error>> {
         let query = GetAnimeByTitleQuery::new(title.get());
 
-        let response = self.client.post(self.base_url.clone()).body(query.into_body()).send().await?;
-
-        if response.status() == StatusCode::NOT_FOUND {
-            return Ok(None);
-        }
-
-        let response: GetAnimeByTitleResponse = response.json().await?;
-
-        Ok(Some(AnimeToTrack::from(response)))
+        let response: GetAnimeByTitleResponse = self.execute(query.into_body(), false).await?;
+        Ok(response.data.media.map(|media| AnimeToTrack {
+            id: media.id.to_string(),
+        }))
     }
 
     async fn mark_anime_as_read_with_episode_count(&self, anime: MarkAsRead<'_>) -> Result<(), Box<dyn Error>> {
-        let query = MarkAnimeAsReadQuery::new(anime.id.parse().unwrap_or(0), anime.episode_number);
-
-        let response = self
-            .client
-            .post(self.base_url.clone())
-            .body(query.into_body())
-            .header(AUTHORIZATION, self.access_token.clone())
-            .send()
-            .await?;
-
-        if response.status() != StatusCode::OK {
-            return Err(
-                format!("could not sync reading status with anilist, more details of the response : \n {response:#?}  ").into()
-            );
-        }
-
+        let id = anime.id.parse().map_err(|_| "invalid AniList media id")?;
+        let query = MarkAnimeAsReadQuery::new(id, anime.episode_number, anime.completed);
+        let _: serde_json::Value = self.execute(query.into_body(), true).await?;
         Ok(())
     }
 
     async fn mark_anime_as_plan_to_read(&self, anime_to_plan_to_read: super::PlanToReadArgs<'_>) -> Result<(), Box<dyn Error>> {
         let query = MarkAnimeAsPlanToRead::new(anime_to_plan_to_read.id.parse()?);
 
-        let response = self
-            .client
-            .post(self.base_url.clone())
-            .body(query.into_body())
-            .header(AUTHORIZATION, self.access_token.clone())
-            .send()
-            .await?;
-
-        if response.status() != StatusCode::OK {
-            return Err(format!(
-                "could not mark anime as plan to read in anilist, more details of the response : \n {response:#?}  "
-            )
-            .into());
-        }
-
+        let _: serde_json::Value = self.execute(query.into_body(), true).await?;
         Ok(())
     }
 }
 
 impl AnilistTokenChecker for Anilist {
-    async fn verify_token(&self, _token: String) -> Result<bool, Box<dyn Error>> {
-        self.check_credentials_are_valid().await
+    async fn verify_token(&self, token: String) -> Result<bool, Box<dyn Error>> {
+        self.clone().with_token(token).check_credentials_are_valid().await
     }
 }
 
@@ -403,21 +399,19 @@ mod tests {
     }
 
     #[test]
-    fn get_user_id_query_is_built_as_expected() {
+    fn viewer_query_is_built_as_expected() {
         let expected = json!({
             "query" : r#"
-                query User($id: Int) {
-                  User(id: $id) {
+                query {
+                  Viewer {
                     id
                   }
                 }
             "#,
-            "variables" : {
-                "id" : 123.to_string()
-            }
+            "variables" : {}
         });
 
-        let query = GetUserIdBody::new("123".to_string());
+        let query = GetViewerBody;
 
         let as_json = query.into_json();
 
@@ -437,9 +431,9 @@ mod tests {
 
         let expected_server_response: GetAnimeByTitleResponse = GetAnimeByTitleResponse {
             data: GetAnimeByTitleData {
-                media: GetAnimeByTitleMedia {
+                media: Some(GetAnimeByTitleMedia {
                     id: expected_anime.id.parse().unwrap(),
-                },
+                }),
             },
         };
 
@@ -474,7 +468,7 @@ mod tests {
         let request = server
             .mock_async(|when, then| {
                 when.method(POST).json_body_obj(&expected_body_sent);
-                then.status(404);
+                then.status(200).json_body(json!({"data": {"Media": null}}));
             })
             .await;
 
@@ -491,20 +485,21 @@ mod tests {
     fn mark_as_read_query_is_built_as_expected() {
         let expected = json!({
             "query" : r#"
-                mutation ($id: Int, $progress: Int) {
-                  SaveMediaListEntry(mediaId: $id, progress: $progress, status: CURRENT) {
+                mutation ($id: Int, $progress: Int, $status: MediaListStatus) {
+                  SaveMediaListEntry(mediaId: $id, progress: $progress, status: $status) {
                     id
                   }
                 }
             "#,
             "variables" : {
                  "id" : 123,
-                  "progress" : 2
+                  "progress" : 2,
+                  "status": "CURRENT"
 
             }
         });
 
-        let mark_as_read_query = MarkAnimeAsReadQuery::new(123, 2);
+        let mark_as_read_query = MarkAnimeAsReadQuery::new(123, 2, false);
 
         let as_json = mark_as_read_query.into_json();
 
@@ -560,20 +555,18 @@ mod tests {
         let server = MockServer::start_async().await;
 
         let token = Uuid::new_v4().to_string();
-        let user_id = 123.to_string();
-
         let base_url: Url = server.base_url().parse().unwrap();
-        let anilist = Anilist::new(base_url).with_token(token.clone()).with_client_id(user_id.clone());
+        let anilist = Anilist::new(base_url).with_token(token.clone());
         //let mut anilist = Anilist::new(BASE_ANILIST_API_URL.parse().unwrap(), GET_ACCESS_TOKEN_URL.parse().unwrap());
 
-        let expected_body_sent = GetUserIdBody::new(user_id.clone());
+        let expected_body_sent = GetViewerBody;
 
         let request = server
             .mock_async(|when, then| {
                 when.method(POST)
-                    .header("Authorization", token)
+                    .header("Authorization", format!("Bearer {token}"))
                     .json_body_obj(&expected_body_sent.clone().into_json());
-                then.status(200);
+                then.status(200).json_body(json!({"data": {"Viewer": {"id": 123}}}));
             })
             .await;
 
@@ -597,12 +590,14 @@ mod tests {
         let episode = 10;
         let installment_number = 1;
 
-        let expected_body_sent = MarkAnimeAsReadQuery::new(anime_id, episode).into_json();
+        let expected_body_sent = MarkAnimeAsReadQuery::new(anime_id, episode, false).into_json();
 
         let request = server
             .mock_async(|when, then| {
-                when.method(POST).header("Authorization", access_token).json_body_obj(&expected_body_sent);
-                then.status(200);
+                when.method(POST)
+                    .header("Authorization", format!("Bearer {access_token}"))
+                    .json_body_obj(&expected_body_sent);
+                then.status(200).json_body(json!({"data": {"SaveMediaListEntry": {"id": 1}}}));
             })
             .await;
 
@@ -611,6 +606,7 @@ mod tests {
                 id: &anime_id.to_string(),
                 episode_number: episode,
                 installment_number: Some(installment_number),
+                completed: false,
             })
             .await
             .expect("should be marked as read");
@@ -631,8 +627,10 @@ mod tests {
 
         let request = server
             .mock_async(|when, then| {
-                when.method(POST).header("Authorization", access_token).json_body_obj(&expected_body_sent);
-                then.status(200);
+                when.method(POST)
+                    .header("Authorization", format!("Bearer {access_token}"))
+                    .json_body_obj(&expected_body_sent);
+                then.status(200).json_body(json!({"data": {"SaveMediaListEntry": {"id": 1}}}));
             })
             .await;
 

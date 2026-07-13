@@ -14,8 +14,11 @@ use self::feed::Feed;
 use self::home::Home;
 use self::player::AnimePlayer;
 use self::search::{InputMode, SearchPage};
+use self::settings::SettingsPage;
 use super::widgets::Component;
-use crate::backend::anime_provider::{Anime, AnimeProvider, AnimeProviders, EpisodeToRead, ListOfEpisodes, Pagination};
+use crate::backend::anime_provider::{
+    Anime, AnimeProvider, AnimeProviders, EpisodeReader, EpisodeToRead, ListOfEpisodes, Pagination,
+};
 use crate::backend::tracker::AnimeTracker;
 use crate::backend::tui::{Action, Events};
 use crate::config::AnimeTuiConfig;
@@ -58,6 +61,7 @@ where
     pub search_page: SearchPage<T, S>,
     pub home_page: Home<T>,
     pub feed_page: Feed<T>,
+    pub settings_page: SettingsPage,
     anime_provider: Arc<T>,
     anime_tracker: Option<S>,
     error_message: Option<String>,
@@ -79,9 +83,12 @@ where
             return;
         }
         if area.width < 50 || area.height < 12 {
-            Paragraph::new("Anime-tui\nTerminal pequeno demais — aumente a janela para continuar")
-                .block(Block::bordered().title("Pausado com segurança"))
-                .render(area, frame.buffer_mut());
+            Paragraph::new(crate::backend::preferences::text(
+                "Anime-tui\nTerminal pequeno demais — aumente a janela para continuar",
+                "Anime-tui\nTerminal is too small — enlarge the window to continue",
+            ))
+            .block(Block::bordered().title(crate::backend::preferences::text("Pausado com segurança", "Safely paused")))
+            .render(area, frame.buffer_mut());
             return;
         }
         if let (Some(player_page), SelectedPage::PlayerTab) = (&mut self.anime_player_page, self.current_tab) {
@@ -108,6 +115,7 @@ where
             Events::ReadEpisode(episode_response, anime_to_read) => {
                 self.go_to_read_episode(episode_response, anime_to_read, self.anime_tracker.clone())
             },
+            Events::ReadEpisodeReference(episode, anime) => self.resolve_episode_reference(episode, anime),
             Events::GoSearchPage => {
                 self.go_search_page();
             },
@@ -178,6 +186,7 @@ where
                 .with_global_sender(global_event_tx.clone())
                 .with_picker(picker)
                 .with_api_client(Arc::clone(&provider)),
+            settings_page: SettingsPage::new(),
             home_page: Home::new(picker, Arc::clone(&provider)).with_global_sender(global_event_tx.clone()),
             anime_page: None,
             anime_player_page: None,
@@ -193,7 +202,21 @@ where
     }
 
     pub fn render_top_tabs(&self, area: Rect, buf: &mut Buffer) {
-        let mut titles: Vec<&str> = vec!["Início <F1>/<u>", "Buscar <F2>/<i>", "Feed <F3>/<o>"];
+        let mut titles: Vec<&str> = if area.width < 100 {
+            vec![
+                crate::backend::preferences::text("Início <F1>", "Home <F1>"),
+                crate::backend::preferences::text("Buscar <F2>", "Search <F2>"),
+                "Feed <F3>",
+                crate::backend::preferences::text("Config. <F4>", "Settings <F4>"),
+            ]
+        } else {
+            vec![
+                crate::backend::preferences::text("Início <F1>/<u>", "Home <F1>/<u>"),
+                crate::backend::preferences::text("Buscar <F2>/<i>", "Search <F2>/<i>"),
+                "Feed <F3>/<o>",
+                crate::backend::preferences::text("Config. <F4>", "Settings <F4>"),
+            ]
+        };
 
         let tabs_block = Block::default().borders(Borders::BOTTOM);
 
@@ -201,9 +224,10 @@ where
             SelectedPage::Home => 0,
             SelectedPage::Search => 1,
             SelectedPage::Feed => 2,
+            SelectedPage::Settings => 3,
             SelectedPage::AnimeTab => {
                 titles.push(" 🎬 Anime");
-                3
+                4
             },
             _ => 0,
         };
@@ -239,6 +263,7 @@ where
             SelectedPage::AnimeTab => self.render_anime_page(area, frame),
             SelectedPage::Home => self.render_home_page(area, frame),
             SelectedPage::Feed => self.render_feed_page(area, frame),
+            SelectedPage::Settings => self.settings_page.render(area, frame),
             // Reader tab should be on full screen
             SelectedPage::PlayerTab => {},
         }
@@ -290,10 +315,52 @@ where
             return;
         }
 
+        if self.current_tab != SelectedPage::PlayerTab {
+            match key_event.code {
+                KeyCode::F(1) => {
+                    if self.current_tab == SelectedPage::Settings {
+                        self.refresh_after_settings();
+                    }
+                    self.go_to_home();
+                    return;
+                },
+                KeyCode::F(2) => {
+                    if self.current_tab == SelectedPage::Settings {
+                        self.refresh_after_settings();
+                    }
+                    self.go_search_page();
+                    return;
+                },
+                KeyCode::F(3) => {
+                    if self.current_tab == SelectedPage::Settings {
+                        self.refresh_after_settings();
+                    }
+                    self.go_feed_page();
+                    return;
+                },
+                KeyCode::F(4) => {
+                    self.go_settings_page();
+                    return;
+                },
+                _ => {},
+            }
+        }
+
+        if self.current_tab == SelectedPage::Settings && key_event.code == KeyCode::Esc {
+            self.current_tab = self.previous_tab;
+            self.refresh_after_settings();
+            if self.current_tab == SelectedPage::Feed {
+                self.feed_page.init_search();
+            }
+            return;
+        }
+
         let search_is_capturing_input = self.current_tab == SelectedPage::Search
             && (self.search_page.input_mode == InputMode::Typing || self.search_page.is_typing_filter());
         let feed_is_capturing_input = self.current_tab == SelectedPage::Feed && self.feed_page.is_typing();
-        if !search_is_capturing_input && !feed_is_capturing_input {
+        let anime_is_capturing_input = self.current_tab == SelectedPage::AnimeTab
+            && self.anime_page.as_ref().is_some_and(|page| page.is_typing_episode_search());
+        if !search_is_capturing_input && !feed_is_capturing_input && !anime_is_capturing_input {
             if self.current_tab == SelectedPage::AnimeTab
                 && matches!(key_event.code, KeyCode::Esc | KeyCode::Left | KeyCode::Backspace)
             {
@@ -302,17 +369,17 @@ where
             }
             match key_event.code {
                 KeyCode::Char('c') if key_event.modifiers == KeyModifiers::CONTROL => self.quit(),
-                KeyCode::Char('u') | KeyCode::F(1) => {
+                KeyCode::Char('u') => {
                     if self.current_tab != SelectedPage::PlayerTab {
                         self.go_to_home();
                     }
                 },
-                KeyCode::Char('i') | KeyCode::F(2) => {
+                KeyCode::Char('i') => {
                     if self.current_tab != SelectedPage::PlayerTab {
                         self.go_search_page();
                     }
                 },
-                KeyCode::Char('o') | KeyCode::F(3) if self.current_tab != SelectedPage::PlayerTab => {
+                KeyCode::Char('o') if self.current_tab != SelectedPage::PlayerTab => {
                     self.go_feed_page();
                 },
 
@@ -378,6 +445,25 @@ where
         self.anime_player_page = Some(anime_reader);
     }
 
+    fn resolve_episode_reference(&mut self, episode: EpisodeReader, mut anime: AnimeToRead) {
+        if let Some(player) = self.anime_player_page.as_mut() {
+            player.clean_up();
+        }
+        let provider = Arc::clone(&self.anime_provider);
+        let tx = self.global_event_tx.clone();
+        tokio::spawn(async move {
+            match provider.read_episode(&episode.id, &anime.anime_id).await {
+                Ok((episode, list)) => {
+                    anime.list = list;
+                    tx.send(Events::ReadEpisode(episode, anime)).ok();
+                },
+                Err(error) => {
+                    tx.send(Events::Error(format!("Não foi possível abrir o próximo episódio: {error}"))).ok();
+                },
+            }
+        });
+    }
+
     fn go_to_home(&mut self) {
         if self.anime_page.is_some() {
             self.anime_page.as_mut().unwrap().clean_up();
@@ -402,6 +488,19 @@ where
         self.current_tab = SelectedPage::Feed;
     }
 
+    fn go_settings_page(&mut self) {
+        if self.current_tab != SelectedPage::Settings {
+            self.previous_tab = self.current_tab;
+        }
+        self.settings_page.refresh();
+        self.current_tab = SelectedPage::Settings;
+    }
+
+    fn refresh_after_settings(&mut self) {
+        self.home_page.refresh_for_provider_change();
+        self.search_page.refresh_for_provider_change();
+    }
+
     fn needs_redraw_on_tick(&self) -> bool {
         match self.current_tab {
             SelectedPage::Search => self.search_page.needs_redraw_on_tick(),
@@ -409,6 +508,7 @@ where
             SelectedPage::PlayerTab => self.anime_player_page.as_ref().is_some_and(|page| !page.local_action_rx.is_empty()),
             SelectedPage::Home => self.home_page.needs_redraw_on_tick(),
             SelectedPage::Feed => self.feed_page.needs_redraw_on_tick(),
+            SelectedPage::Settings => self.settings_page.needs_redraw_on_tick(),
         }
     }
 
@@ -436,6 +536,7 @@ where
             SelectedPage::PlayerTab => self.anime_player_page.as_mut().unwrap().handle_events(event),
             SelectedPage::Home => self.home_page.handle_events(event),
             SelectedPage::Feed => self.feed_page.handle_events(event),
+            SelectedPage::Settings => self.settings_page.handle_events(event),
         };
         redraw
     }
@@ -504,6 +605,12 @@ where
                 while let Ok(feed_event) = self.feed_page.local_action_rx.try_recv() {
                     changed = true;
                     self.feed_page.update(feed_event);
+                }
+            },
+            SelectedPage::Settings => {
+                while let Ok(action) = self.settings_page.local_action_rx.try_recv() {
+                    changed = true;
+                    self.settings_page.update(action);
                 }
             },
         };
@@ -583,6 +690,23 @@ mod tests {
 
         assert_eq!(app.current_tab, SelectedPage::Search);
         assert_eq!(app.search_page.input_mode, InputMode::Typing);
+    }
+
+    #[test]
+    fn function_tabs_work_while_the_search_box_is_typing() {
+        let mut app: App<MockAnimePageProvider, TrackerTest> =
+            App::new(MockAnimePageProvider::new(), None, None, MockFiltersHandler::new(MockFilterState {}), MockWidgetFilter {});
+        tick(&mut app);
+        app.go_search_page();
+        assert_eq!(InputMode::Typing, app.search_page.input_mode);
+
+        press_key(&mut app, KeyCode::F(4));
+        tick(&mut app);
+        assert_eq!(SelectedPage::Settings, app.current_tab);
+
+        press_key(&mut app, KeyCode::F(1));
+        tick(&mut app);
+        assert_eq!(SelectedPage::Home, app.current_tab);
     }
 
     #[test]
@@ -696,6 +820,7 @@ mod tests {
             pages_url: vec!["http://localhost:3000".parse().unwrap()],
             video_quality: Some("720p".to_string()),
             video_source: Some("Fixture".to_string()),
+            streams: vec![],
         };
 
         let list_of_episode: ListOfEpisodes = ListOfEpisodes {

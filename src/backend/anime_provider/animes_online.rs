@@ -4,7 +4,6 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
-use futures::StreamExt;
 use reqwest::{Client, Url};
 use scraper::{ElementRef, Html, Selector};
 use tokio::sync::Mutex;
@@ -18,6 +17,7 @@ use super::{
     SearchAnimePanel, SearchEpisodeById, SearchPageProvider, SearchTerm, SortedEpisodes, SortedInstallments, StatefulWidgetFrame,
     best_title_match,
 };
+use crate::backend::stream::ProviderCapability;
 use crate::config::ImageQuality;
 use crate::global::APP_USER_AGENT;
 
@@ -51,57 +51,24 @@ impl AnimesOnline {
     }
 
     async fn home_catalog(&self) -> Result<(Vec<PopularAnime>, Vec<RecentlyAddedAnime>), Box<dyn Error>> {
-        let mut cache = self.home_cache.lock().await;
-        if let Some(snapshot) = cache.as_ref()
-            && snapshot.loaded_at.elapsed() < Duration::from_secs(300)
         {
-            return Ok((snapshot.popular.clone(), snapshot.recent.clone()));
+            let cache = self.home_cache.lock().await;
+            if let Some(snapshot) = cache.as_ref()
+                && snapshot.loaded_at.elapsed() < Duration::from_secs(300)
+            {
+                return Ok((snapshot.popular.clone(), snapshot.recent.clone()));
+            }
         }
 
         let html = self.client.get(BASE_URL).send().await?.error_for_status()?.text().await?;
         let (popular, recent) = parse_home_animes(&html)?;
+        let mut cache = self.home_cache.lock().await;
         *cache = Some(HomeSnapshot {
             loaded_at: Instant::now(),
             popular: popular.clone(),
             recent: recent.clone(),
         });
         Ok((popular, recent))
-    }
-
-    async fn enriched_popular(&self) -> Result<Vec<PopularAnime>, Box<dyn Error>> {
-        let (popular, _) = self.home_catalog().await?;
-        let client = self.client.clone();
-        let items = futures::stream::iter(popular)
-            .map(|fallback| {
-                let client = client.clone();
-                async move {
-                    let url = format!("{BASE_URL}anime/{}/", fallback.id);
-                    match client.get(url).send().await {
-                        Ok(response) => match response.error_for_status() {
-                            Ok(response) => match response.text().await {
-                                Ok(html) => match parse_anime_details(&html, &fallback.id) {
-                                    Ok(details) => PopularAnime {
-                                        id: details.id,
-                                        title: details.title,
-                                        genres: details.genres,
-                                        description: details.description,
-                                        status: Some(details.status),
-                                        cover_img_url: details.cover_img_url,
-                                    },
-                                    Err(_) => fallback,
-                                },
-                                Err(_) => fallback,
-                            },
-                            Err(_) => fallback,
-                        },
-                        Err(_) => fallback,
-                    }
-                }
-            })
-            .buffered(4)
-            .collect::<Vec<_>>()
-            .await;
-        Ok(items)
     }
 }
 
@@ -255,20 +222,8 @@ fn episode_number_from_slug(episode_id: &str) -> Result<String, Box<dyn Error>> 
 
 fn episode_to_read(episode_id: &str) -> Result<EpisodeToRead, Box<dyn Error>> {
     let raw = episode_number_from_slug(episode_id)?;
-    let sort_key = raw.parse::<f64>().unwrap_or_default();
-    let page_url = Url::parse(BASE_URL)?.join(&format!("episodio/{episode_id}/"))?;
-
-    Ok(EpisodeToRead {
-        id: episode_id.to_string(),
-        title: format!("Episódio {raw}"),
-        number: EpisodeNumber { raw, sort_key },
-        installment_number: Some("1".to_string()),
-        language: Languages::BrazilianPortuguese,
-        num_page_bookmarked: None,
-        pages_url: vec![page_url],
-        video_quality: None,
-        video_source: Some("AnimesOnlineCC".to_string()),
-    })
+    Err(format!("AnimesOnline é somente catálogo: o episódio {raw} retornou uma página HTML, não um stream direto reproduzível")
+        .into())
 }
 
 fn parse_episodes(html: &str, anime_id: &str) -> Result<Vec<Episode>, Box<dyn Error>> {
@@ -328,6 +283,10 @@ async fn fetch_episode_catalog(client: Client, anime_id: &str) -> Result<Vec<Epi
 impl ProviderIdentity for AnimesOnline {
     fn name(&self) -> AnimeProviders {
         AnimeProviders::AnimesOnline
+    }
+
+    fn capability(&self) -> ProviderCapability {
+        ProviderCapability::CatalogOnly
     }
 }
 
@@ -390,7 +349,7 @@ impl GetEpisodePages for AnimesOnline {
 
 impl HomePageAnimeProvider for AnimesOnline {
     fn get_popular_animes(&self) -> impl Future<Output = Result<Vec<PopularAnime>, Box<dyn Error>>> + Send {
-        Box::pin(async move { self.enriched_popular().await })
+        Box::pin(async move { Ok(self.home_catalog().await?.0) })
     }
 
     fn get_recently_added_animes(&self) -> impl Future<Output = Result<Vec<RecentlyAddedAnime>, Box<dyn Error>>> + Send {
@@ -651,13 +610,11 @@ mod tests {
     }
 
     #[test]
-    fn episode_playback_uses_the_real_episode_page() {
-        let episode = episode_to_read("naruto-classico-episodio-12").expect("valid episode slug");
+    fn catalog_pages_are_not_reported_as_playable_streams() {
+        let error = episode_to_read("naruto-classico-episodio-12").unwrap_err();
 
-        assert_eq!(12.0, episode.number.sort_key);
-        assert_eq!("12", episode.number.raw);
-        assert_eq!(1, episode.pages_url.len());
-        assert_eq!("https://animesonlinecc.to/episodio/naruto-classico-episodio-12/", episode.pages_url[0].as_str());
+        assert!(error.to_string().contains("somente catálogo"));
+        assert_eq!(ProviderCapability::CatalogOnly, AnimesOnline::new().capability());
     }
 
     #[test]

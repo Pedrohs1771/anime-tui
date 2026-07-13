@@ -9,7 +9,7 @@ use ratatui_image::picker::{Picker, ProtocolType};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::task::JoinHandle;
 
-use super::anime_provider::{Anime, AnimeProvider, EpisodeToRead};
+use super::anime_provider::{Anime, AnimeProvider, EpisodeReader, EpisodeToRead};
 use super::error_log::write_to_error_log;
 use super::tracker::AnimeTracker;
 use crate::view::app::{AnimeToRead, App, AppState};
@@ -33,6 +33,7 @@ pub enum Events {
     GoFeedPage,
     Error(String),
     ReadEpisode(EpisodeToRead, AnimeToRead),
+    ReadEpisodeReference(EpisodeReader, AnimeToRead),
 }
 
 #[cfg(unix)]

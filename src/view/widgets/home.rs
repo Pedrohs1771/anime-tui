@@ -6,7 +6,8 @@ use ratatui::widgets::{Block, Paragraph, StatefulWidget, StatefulWidgetRef, Widg
 use ratatui_image::Image;
 use throbber_widgets_tui::{Throbber, ThrobberState};
 
-use crate::backend::anime_provider::{PopularAnime, RecentlyAddedAnime};
+use crate::backend::anime_provider::{Languages, PopularAnime, RecentlyAddedAnime};
+use crate::backend::preferences::text;
 use crate::common::ImageState;
 
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -43,7 +44,7 @@ impl CarrouselItemPopularAnime {
             },
             None => {
                 let loader = Throbber::default()
-                    .label("Carregando capa")
+                    .label(text("Carregando capa", "Loading cover"))
                     .style(Style::default().fg(Color::Yellow))
                     .throbber_set(throbber_widgets_tui::BRAILLE_SIX)
                     .use_type(throbber_widgets_tui::WhichUse::Spin);
@@ -75,8 +76,8 @@ impl CarrouselItemPopularAnime {
         }
 
         let metadata = match self.episode_count {
-            Some(total) if !self.rating.is_empty() => format!("⭐ {}  •  {total} episódios", self.rating),
-            Some(total) => format!("{total} episódios"),
+            Some(total) if !self.rating.is_empty() => format!("⭐ {}  •  {total} {}", self.rating, text("episódios", "episodes")),
+            Some(total) => format!("{total} {}", text("episódios", "episodes")),
             None if !self.rating.is_empty() => format!("⭐ {}", self.rating),
             None => String::new(),
         };
@@ -133,11 +134,13 @@ impl StatefulWidgetRef for PopularAnimeCarrousel {
                         }
                         item.render_details(details_area, buf);
                     },
-                    None => Block::bordered().title("Carregando").render(area, buf),
+                    None => Block::bordered().title(text("Carregando", "Loading")).render(area, buf),
                 };
             },
             CarrouselState::NotFound => {
-                Block::bordered().title("Animes não encontrados").render(area, buf);
+                Block::bordered()
+                    .title(text("Animes não encontrados", "Anime not found"))
+                    .render(area, buf);
             },
         }
     }
@@ -203,7 +206,7 @@ impl CarrouselItemRecentlyAddedAnime {
             },
             None => {
                 let loader = Throbber::default()
-                    .label("Carregando capa")
+                    .label(text("Carregando capa", "Loading cover"))
                     .style(Style::default().fg(Color::Yellow))
                     .throbber_set(throbber_widgets_tui::BRAILLE_SIX)
                     .use_type(throbber_widgets_tui::WhichUse::Spin);
@@ -274,7 +277,7 @@ impl StatefulWidgetRef for RecentlyAddedCarrousel {
                         if self.can_display_images {
                             item.render_cover(top, buf, state);
                             Paragraph::new(Line::from(vec![
-                                " 🇧🇷 HD ".black().on_green().bold(),
+                                format!(" {} HD ", Languages::get_preferred_lang().as_emoji()).black().on_green().bold(),
                                 " ".into(),
                                 item.anime.title.clone().into(),
                             ]))
@@ -296,7 +299,9 @@ impl StatefulWidgetRef for RecentlyAddedCarrousel {
                 }
             },
             CarrouselState::Searching => {
-                Block::bordered().title("Buscando animes recentes").render(area, buf);
+                Block::bordered()
+                    .title(text("Buscando animes recentes", "Loading recent anime"))
+                    .render(area, buf);
                 if self.can_display_images {
                     let margin = layout[0].inner(Margin {
                         horizontal: 1,
@@ -308,7 +313,9 @@ impl StatefulWidgetRef for RecentlyAddedCarrousel {
                 }
             },
             CarrouselState::NotFound => {
-                Block::bordered().title("Não foi possível carregar animes recentes").render(area, buf);
+                Block::bordered()
+                    .title(text("Não foi possível carregar animes recentes", "Could not load recent anime"))
+                    .render(area, buf);
             },
         }
     }

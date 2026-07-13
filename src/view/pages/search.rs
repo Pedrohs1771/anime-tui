@@ -23,6 +23,7 @@ use crate::backend::anime_provider::{
 };
 use crate::backend::database::{AnimePlanToReadSave, Database};
 use crate::backend::error_log::{ErrorType, write_to_error_log};
+use crate::backend::preferences::text;
 use crate::backend::tracker::{AnimeTracker, track_anime_plan_to_read};
 use crate::backend::tui::Events;
 use crate::common::ImageState;
@@ -256,33 +257,37 @@ where
 
         let input_help = match self.input_mode {
             InputMode::Idle => Line::from(vec![
-                "Pressione ".into(),
+                text("Pressione ", "Press ").into(),
                 "<s>".to_span().style(*INSTRUCTIONS_STYLE),
-                " para buscar animes ".into(),
+                text(" para buscar animes ", " to search anime ").into(),
                 "<f>".to_span().style(*INSTRUCTIONS_STYLE),
-                " para abrir filtros avançados".into(),
+                text(" para abrir filtros avançados", " to open advanced filters").into(),
             ]),
             InputMode::Typing => Line::from(vec![
-                "Pressione ".into(),
+                text("Pressione ", "Press ").into(),
                 "<Enter>".to_span().style(*INSTRUCTIONS_STYLE),
-                " para buscar ".into(),
+                text(" para buscar ", " to search ").into(),
                 "<Esc>".to_span().style(*INSTRUCTIONS_STYLE),
-                " para sair da digitação".into(),
+                text(" para sair da digitação", " to stop typing").into(),
             ]),
         };
 
         render_search_bar(self.input_mode == InputMode::Typing, input_help, &self.search_bar, frame, input_area);
 
         if let Some(name) = self.anime_added_to_plan_to_read.as_ref() {
-            Paragraph::new(format!("Adicionado aos planos: {name} ✓").to_span().underlined())
-                .wrap(Wrap { trim: true })
-                .render(
-                    information_area.inner(Margin {
-                        horizontal: 1,
-                        vertical: 1,
-                    }),
-                    frame.buffer_mut(),
-                );
+            Paragraph::new(
+                format!("{}: {name} ✓", text("Adicionado aos planos", "Added to plan"))
+                    .to_span()
+                    .underlined(),
+            )
+            .wrap(Wrap { trim: true })
+            .render(
+                information_area.inner(Margin {
+                    horizontal: 1,
+                    vertical: 1,
+                }),
+                frame.buffer_mut(),
+            );
         }
     }
 
@@ -297,7 +302,7 @@ where
             },
             PageState::SearchingAnimes => {
                 let loader = Throbber::default()
-                    .label("Buscando animes")
+                    .label(text("Buscando animes", "Searching anime"))
                     .style(Style::default().fg(Color::Yellow))
                     .throbber_set(throbber_widgets_tui::BRAILLE_SIX)
                     .use_type(throbber_widgets_tui::WhichUse::Spin);
@@ -305,36 +310,47 @@ where
                 StatefulWidget::render(loader, area, buf, &mut self.loader_state);
             },
             PageState::NotFound => {
-                Block::bordered().title("Nenhum anime encontrado").render(area, buf);
+                Block::bordered()
+                    .title(text("Nenhum anime encontrado", "No anime found"))
+                    .render(area, buf);
             },
             PageState::ErrorOcurredSearchingAnimes => {
                 Block::bordered()
-                    .title("Erro ao buscar animes; tente novamente".to_span().style(*ERROR_STYLE))
+                    .title(
+                        text("Erro ao buscar animes; tente novamente", "Search failed; try again")
+                            .to_span()
+                            .style(*ERROR_STYLE),
+                    )
                     .render(area, buf);
             },
             PageState::DisplayingAnimesFound => {
                 let total_pages = self.animes_found_list.pagination.get_total_pages();
 
                 let list_instructions = Line::from(vec![
-                    "Descer ".into(),
+                    text("Descer ", "Down ").into(),
                     Span::raw("<j>").style(*INSTRUCTIONS_STYLE),
-                    " Subir ".into(),
+                    text(" Subir ", " Up ").into(),
                     Span::raw("<k>").style(*INSTRUCTIONS_STYLE),
-                    " Planejar ".into(),
+                    text(" Planejar ", " Plan ").into(),
                     Span::raw("<p>").style(*INSTRUCTIONS_STYLE),
-                    " Abrir ".into(),
+                    text(" Abrir ", " Open ").into(),
                     Span::raw("<r>").style(*INSTRUCTIONS_STYLE),
                 ]);
 
                 let pagination_instructions = Line::from(vec![
                     format!(
-                        "Página: {} de {}, total: {} ",
-                        self.animes_found_list.pagination.current_page, total_pages, self.animes_found_list.pagination.total_items
+                        "{}: {} {} {}, {}: {} ",
+                        text("Página", "Page"),
+                        self.animes_found_list.pagination.current_page,
+                        text("de", "of"),
+                        total_pages,
+                        text("total", "total"),
+                        self.animes_found_list.pagination.total_items
                     )
                     .into(),
-                    "Próxima ".into(),
+                    text("Próxima ", "Next ").into(),
                     Span::raw("<w>").style(*INSTRUCTIONS_STYLE),
-                    " Anterior ".into(),
+                    text(" Anterior ", " Previous ").into(),
                     Span::raw("<b>").style(*INSTRUCTIONS_STYLE),
                 ]);
 
@@ -364,7 +380,7 @@ where
                         let description = details
                             .map(|anime| anime.description.as_str())
                             .or(anime_selected.anime.description.as_deref())
-                            .unwrap_or("Carregando sinopse completa…");
+                            .unwrap_or_else(|| text("Carregando sinopse completa…", "Loading full synopsis…"));
                         let genres = details.map(|anime| &anime.genres).unwrap_or(&anime_selected.anime.genres);
                         let status = details.map(|anime| anime.status).or(anime_selected.anime.status);
                         StatefulWidget::render(
@@ -399,9 +415,9 @@ where
         Clear.render(popup_area, buf);
 
         let filter_instructions = Line::from(vec![
-            "Fechar ".into(),
+            text("Fechar ", "Close ").into(),
             Span::raw("<f>").style(*INSTRUCTIONS_STYLE),
-            " Limpar filtros ".into(),
+            text(" Limpar filtros ", " Reset filters ").into(),
             Span::raw("<r>").style(*INSTRUCTIONS_STYLE),
         ]);
 
@@ -412,6 +428,14 @@ where
 
     pub fn focus_search_bar(&mut self) {
         self.input_mode = InputMode::Typing;
+    }
+
+    pub fn refresh_for_provider_change(&mut self) {
+        self.clean_up();
+        self.focus_search_bar();
+        if !self.search_bar.value().trim().is_empty() {
+            self.local_action_tx.send(SearchPageActions::Search).ok();
+        }
     }
 
     fn scroll_down(&mut self) {

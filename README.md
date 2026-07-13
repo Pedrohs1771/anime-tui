@@ -1,110 +1,106 @@
 # anime-tui
 
-A terminal anime browser, player, and progress tracker built with Rust, Ratatui, and mpv.
+Anime no terminal, com catálogo AniList, fontes PT-BR/English em fallback automático e reprodução direta no MPV.
 
-> anime-tui is an active migration of manga-tui. The application shell, local history, AniList integration, and offline fixture provider are working; live metadata, cover, streaming, and precise mpv-resume support are being integrated and hardened.
+## Instalação Linux em um comando
 
-## What it does
-
-- Browse popular and recently added anime in a keyboard-driven TUI.
-- Search a provider and inspect anime details, seasons, and episodes.
-- Render cover art in terminals with a supported image protocol.
-- Launch video playback through mpv instead of attempting to render video in the terminal.
-- Store history and bookmarks in a local SQLite database.
-- Optionally synchronize list status and completed episode progress with AniList.
-- Continue to operate with deterministic fixture data while a live provider is unavailable.
-
-## Requirements
-
-- Rust toolchain from `rust-toolchain.toml`.
-- `mpv` for video playback.
-- D-Bus development packages on Linux for system-keyring support.
-- Optional: Kitty, WezTerm, iTerm2, or Ghostty for cover images.
-
-On Debian or Ubuntu:
-
-```shell
-sudo apt install libdbus-1-dev pkg-config mpv
+```sh
+curl -fsSL https://raw.githubusercontent.com/Pedrohs1771/anime-tui/main/install.sh | sh
 ```
 
-On Fedora:
+Depois, abra em qualquer terminal:
 
-```shell
-sudo dnf install dbus-devel pkgconf-pkg-config mpv
+```sh
+anime-tui
 ```
 
-On Arch Linux:
+O instalador:
 
-```shell
-sudo pacman -S dbus pkgconf mpv
+- detecta Debian/Ubuntu, Arch/Manjaro, Fedora, openSUSE, Alpine ou Void Linux;
+- instala automaticamente MPV, yt-dlp, FFmpeg e certificados;
+- verifica o binário de release com SHA-256;
+- usa uma compilação release local quando não houver um binário compatível;
+- instala `anime-tui` em `/usr/local/bin` (ou `~/.local/bin` sem acesso administrativo).
+
+Para conferir o ambiente e a saúde dos componentes:
+
+```sh
+anime-tui doctor
 ```
 
-## Run from source
+## Recursos
 
-```shell
-git clone https://github.com/josueBarretogit/manga-tui anime-tui
-cd anime-tui
-cargo run
+- Home, busca e feed editorial com metadados e capas do AniList.
+- Preferência global PT-BR ou English aplicada ao catálogo, episódios e fontes.
+- Malha de provedores com fallback automático por episódio e isolamento de fontes instáveis.
+- Reprodução direta no MPV com headers específicos de cada CDN e resolução de embeds Blogger.
+- Histórico, retomada no segundo exato, próximo episódio e sincronização opcional com AniList.
+- Lista contínua de episódios, sem paginação ou novas requisições ao rolar.
+- Perfis opcionais de upscale para MPV, incluindo shaders empacotados no próprio binário.
+- Cache local de capas e catálogo para navegação responsiva.
+
+## Atalhos principais
+
+| Tecla | Ação |
+| --- | --- |
+| `F1` | Início |
+| `F2` | Buscar |
+| `F3` | Feed |
+| `F4` | Configurações |
+| `j` / `k` ou setas | Descer / subir |
+| `Enter` | Abrir ou reproduzir |
+| `f` | Ir diretamente a um episódio |
+| `t` | Inverter a ordem dos episódios |
+| `l` | Escolher idioma disponível |
+| `Esc` / `q` | Voltar |
+
+Os controles de reprodução permanecem disponíveis na janela do MPV.
+
+## Configuração e dados
+
+Os caminhos usados pelo aplicativo podem ser consultados com:
+
+```sh
+anime-tui --data-dir
+anime-tui --config-dir
 ```
 
-Use `cargo run -- --help` to list command-line options. Common paths can be inspected with:
+No Linux, os dados ficam normalmente em `~/.local/share/anime-tui`. Para mudar o local:
 
-```shell
-cargo run -- --data-dir
-cargo run -- --config-dir
-```
-
-The default Linux data directory is typically `~/.local/share/anime-tui`. Set `ANIME_TUI_DATA_DIR` to override it:
-
-```shell
+```sh
 export ANIME_TUI_DATA_DIR="$HOME/.local/share/anime-tui"
 ```
 
-## Controls
+O AniList é opcional:
 
-The main sections are available from the keyboard:
-
-- `u` or `F1`: home
-- `i` or `F2`: search
-- `o` or `F3`: history and plan-to-watch
-- `Ctrl+C`: quit
-
-Screen-specific actions are shown in the interface. Playback controls remain in the mpv window.
-
-## Cover rendering
-
-Cover images use `ratatui-image`. If the terminal does not expose a supported graphics protocol, anime-tui should remain usable without covers. Video is always delegated to mpv and is never rendered through `ratatui-image`.
-
-## AniList
-
-Set up and verify AniList credentials with:
-
-```shell
-cargo run -- anilist init
-cargo run -- anilist check
+```sh
+anime-tui anilist init
+anime-tui anilist check
 ```
 
-See [the AniList guide](docs/anilist.md) for credential storage and synchronization behavior. Never commit an access token or include one in a bug report.
+## Desenvolvimento
 
-## Provider reliability
+```sh
+git clone https://github.com/Pedrohs1771/anime-tui.git
+cd anime-tui
+cargo run --release
+```
 
-Catalog and streaming websites can change without notice. Provider failures must surface as recoverable UI errors and must not corrupt local history. Tests for scrapers should rely on saved response fixtures where possible rather than requiring a live third-party service.
+Gate local completo:
 
-Only access media you are authorized to watch. Users are responsible for complying with provider terms and applicable law.
-
-## Development
-
-Run the full local quality gate before submitting changes:
-
-```shell
+```sh
 cargo fmt --all -- --check
 cargo check --all-targets
 cargo test --all-targets
 cargo clippy --all-targets --all-features -- -D warnings
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for development and bug-reporting guidance.
+Novas fontes podem ser implementadas pelo SDK documentado em [docs/PROVIDER_SDK.md](docs/PROVIDER_SDK.md). Os adaptadores ficam em `src/backend/provider_sdk/providers/` e o registro central em `src/backend/provider_sdk/providers/registry.rs`.
 
-## Acknowledgements
+## Aviso
 
-anime-tui is derived from [manga-tui](https://github.com/josueBarretogit/manga-tui) and retains its MIT license. Thanks to the original contributors and to the Ratatui, ratatui-image, mpv, AniList, and Rust communities.
+Fontes externas podem mudar ou ficar indisponíveis sem aviso. O anime-tui trata falhas como recuperáveis e tenta a próxima fonte compatível. Acesse apenas conteúdo que você tenha autorização para assistir e respeite os termos aplicáveis.
+
+## Créditos
+
+anime-tui é derivado do [manga-tui](https://github.com/josueBarretogit/manga-tui) e mantém a licença MIT. Obrigado às comunidades Rust, Ratatui, MPV, AniList e ao projeto original.

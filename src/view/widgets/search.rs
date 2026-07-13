@@ -8,6 +8,7 @@ use throbber_widgets_tui::{Throbber, ThrobberState};
 use tui_widget_list::PreRender;
 
 use crate::backend::anime_provider::{AnimeStatus, Genres, SearchAnime};
+use crate::backend::preferences::text;
 use crate::common::ImageState;
 use crate::global::CURRENT_LIST_ITEM_STYLE;
 
@@ -68,7 +69,7 @@ impl<'a> AnimePreview<'a> {
                     state.set_area(cover_area);
                     Block::bordered().render(cover_area, buf);
                     let loader = Throbber::default()
-                        .label("Carregando capa")
+                        .label(text("Carregando capa", "Loading cover"))
                         .throbber_set(throbber_widgets_tui::BRAILLE_SIX)
                         .use_type(throbber_widgets_tui::WhichUse::Spin);
 
@@ -114,8 +115,8 @@ impl<'a> AnimePreview<'a> {
         }
 
         let metadata = match self.episode_count {
-            Some(total) if !self.rating.is_empty() => format!("⭐ {} • {total} episódios", self.rating),
-            Some(total) => format!("{total} episódios"),
+            Some(total) if !self.rating.is_empty() => format!("⭐ {} • {total} {}", self.rating, text("episódios", "episodes")),
+            Some(total) => format!("{total} {}", text("episódios", "episodes")),
             None => self.rating.to_string(),
         };
         Paragraph::new(metadata).render(Rect::new(details_area.x, details_area.y.saturating_add(1), details_area.width, 1), buf);

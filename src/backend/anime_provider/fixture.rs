@@ -94,6 +94,7 @@ impl SearchEpisodeById for FixtureAnimeProvider {
                 pages_url: vec![],
                 video_quality: None,
                 video_source: Some("Fixture".to_string()),
+                streams: vec![],
             })
         })
     }

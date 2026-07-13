@@ -38,6 +38,7 @@
           src = cleanSource self;
           strictDeps = true;
           nativeBuildInputs = with pkgs; [
+            makeWrapper
             pkg-config
             perl #added due to failing workflow: https://github.com/josueBarretogit/manga-tui/actions/runs/13379018167/job/37364084916?pr=114
             openssl.dev  #added due to failing workflow: https://github.com/josueBarretogit/manga-tui/actions/runs/13379018167/job/37364084916?pr=114
@@ -54,14 +55,18 @@
       in
       {
         packages = rec {
-          manga-tui = craneLib.buildPackage (
+          anime-tui = craneLib.buildPackage (
             commonArgs
             // {
               inherit cargoArtifacts;
+              postInstall = ''
+                wrapProgram $out/bin/anime-tui \
+                  --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.mpv pkgs.yt-dlp ]}
+              '';
             }
           );
 
-          default = manga-tui;
+          default = anime-tui;
         };
 
         devShells.default = craneLib.devShell {
@@ -73,6 +78,8 @@
             pkg-config
             perl
             cacert  #added due to failing workflow: https://github.com/josueBarretogit/manga-tui/actions/runs/13379018167/job/37364084916?pr=114
+            mpv
+            yt-dlp
           ];
         };
 

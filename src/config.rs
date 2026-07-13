@@ -489,6 +489,11 @@ impl<'a> ConfigBuilder<'a> {
 
         let updated = self.append_missing_table_params(&updated)?;
 
+        if updated == contents {
+            let mut options = OpenOptions::new();
+            return Ok(options.append(true).read(true).open(self.get_config_file_path())?);
+        }
+
         let new_config_file = self.commit_changes(&updated)?;
 
         Ok(new_config_file)

@@ -16,6 +16,7 @@ use super::{
     SearchAnimePanel, SearchEpisodeById, SearchPageProvider, SearchTerm, SortedEpisodes, SortedInstallments, StatefulWidgetFrame,
     best_title_match, provider_search_slug,
 };
+use crate::backend::stream::{HttpHeader, StreamCandidate};
 use crate::config::ImageQuality;
 use crate::global::APP_USER_AGENT;
 
@@ -342,6 +343,20 @@ async fn resolve_episode(client: Client, id: &str) -> Result<EpisodeToRead, Box<
     let endpoint = Url::parse(BASE_URL)?.join(&format!("video/{slug}/{raw}"))?;
     let body = client.get(endpoint).send().await?.error_for_status()?.text().await?;
     let stream = best_stream(&body)?;
+    let headers = vec![
+        HttpHeader::new("Referer", BASE_URL).map_err(|error| -> Box<dyn Error> { error.into() })?,
+        HttpHeader::new("Origin", BASE_URL.trim_end_matches('/')).map_err(|error| -> Box<dyn Error> { error.into() })?,
+    ];
+    let candidate = StreamCandidate {
+        provider: "anime-fire".to_string(),
+        host: stream.url.host_str().unwrap_or("unknown").to_string(),
+        url: stream.url.clone(),
+        quality: Some(stream.quality.clone()),
+        audio: vec![],
+        subtitles: vec![],
+        headers,
+        expires_at: None,
+    };
     Ok(EpisodeToRead {
         id: id.to_string(),
         title: format!("Episódio {raw}"),
@@ -355,6 +370,7 @@ async fn resolve_episode(client: Client, id: &str) -> Result<EpisodeToRead, Box<
         pages_url: vec![stream.url],
         video_quality: Some(stream.quality),
         video_source: Some("AnimeFire PT-BR".to_string()),
+        streams: vec![candidate],
     })
 }
 
@@ -583,7 +599,8 @@ impl SearchPageProvider for AnimeFire {
             let Some(term) = search_term else {
                 return Ok(GetAnimesResponse::default());
             };
-            let all = parse_search_results(&provider.get_text(&format!("pesquisar/{}", term.get())).await?);
+            let slug = provider_search_slug(term.get());
+            let all = parse_search_results(&provider.get_text(&format!("pesquisar/{slug}")).await?);
             let total = all.len() as u32;
             let from = pagination.index_to_slice_from().min(all.len());
             let to = pagination.to_index(all.len());

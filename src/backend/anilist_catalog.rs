@@ -1,9 +1,11 @@
+use std::collections::HashSet;
 use std::error::Error;
 use std::time::Duration;
 
 use reqwest::{Client, Url};
 use serde::{Deserialize, Serialize};
 
+use crate::backend::preferences::text;
 use crate::global::APP_USER_AGENT;
 
 const ANILIST_GRAPHQL_URL: &str = "https://graphql.anilist.co";
@@ -16,6 +18,7 @@ query AnimeTuiDiscovery($page: Int!, $perPage: Int!, $sort: [MediaSort!]) {
     media(type: ANIME, sort: $sort, isAdult: false) {
       id
       title { romaji english native }
+      synonyms
       description(asHtml: false)
       format
       status
@@ -27,6 +30,37 @@ query AnimeTuiDiscovery($page: Int!, $perPage: Int!, $sort: [MediaSort!]) {
       coverImage { extraLarge large color }
       genres
     }
+  }
+}
+"#;
+
+const SEARCH_QUERY: &str = r#"
+query AnimeTuiSearch($page: Int!, $perPage: Int!, $search: String!) {
+  Page(page: $page, perPage: $perPage) {
+    pageInfo { currentPage hasNextPage }
+    media(type: ANIME, search: $search, isAdult: false, sort: SEARCH_MATCH) {
+      id
+      title { romaji english native }
+      synonyms
+      description(asHtml: false)
+      format status episodes averageScore popularity trending seasonYear
+      coverImage { extraLarge large color }
+      genres
+    }
+  }
+}
+"#;
+
+const BY_ID_QUERY: &str = r#"
+query AnimeTuiById($id: Int!) {
+  Media(id: $id, type: ANIME) {
+    id
+    title { romaji english native }
+    synonyms
+    description(asHtml: false)
+    format status episodes averageScore popularity trending seasonYear
+    coverImage { extraLarge large color }
+    genres
   }
 }
 "#;
@@ -50,9 +84,9 @@ impl DiscoveryKind {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Trending => "Em alta",
-            Self::Popular => "Mais vistos",
-            Self::TopRated => "Melhor avaliados",
+            Self::Trending => text("Em alta", "Trending"),
+            Self::Popular => text("Mais vistos", "Most popular"),
+            Self::TopRated => text("Melhor avaliados", "Top rated"),
         }
     }
 
@@ -70,6 +104,7 @@ pub struct DiscoveryAnime {
     pub anilist_id: u32,
     pub title: String,
     pub search_title: String,
+    pub search_titles: Vec<String>,
     pub description: String,
     pub cover_url: String,
     pub cover_color: Option<String>,
@@ -153,6 +188,46 @@ impl AniListCatalog {
             items: page.media.into_iter().map(DiscoveryAnime::from).collect(),
         })
     }
+
+    pub async fn search(&self, search: &str, page: u32, per_page: u8) -> Result<DiscoveryPage, Box<dyn Error>> {
+        let response = self
+            .client
+            .post(self.endpoint.clone())
+            .json(&serde_json::json!({
+                "query": SEARCH_QUERY,
+                "variables": { "page": page.max(1), "perPage": per_page.clamp(1, 50), "search": search }
+            }))
+            .send()
+            .await?
+            .error_for_status()?
+            .json::<GraphqlResponse>()
+            .await?;
+        if let Some(errors) = response.errors.filter(|errors| !errors.is_empty()) {
+            return Err(errors.into_iter().map(|error| error.message).collect::<Vec<_>>().join("; ").into());
+        }
+        let page = response.data.ok_or("AniList returned no search data")?.page;
+        Ok(DiscoveryPage {
+            page: page.page_info.current_page,
+            has_next_page: page.page_info.has_next_page,
+            items: page.media.into_iter().map(DiscoveryAnime::from).collect(),
+        })
+    }
+
+    pub async fn by_id(&self, id: u32) -> Result<DiscoveryAnime, Box<dyn Error>> {
+        let response = self
+            .client
+            .post(self.endpoint.clone())
+            .json(&serde_json::json!({ "query": BY_ID_QUERY, "variables": { "id": id } }))
+            .send()
+            .await?
+            .error_for_status()?
+            .json::<MediaGraphqlResponse>()
+            .await?;
+        if let Some(errors) = response.errors.filter(|errors| !errors.is_empty()) {
+            return Err(errors.into_iter().map(|error| error.message).collect::<Vec<_>>().join("; ").into());
+        }
+        Ok(response.data.ok_or("AniList returned no media data")?.media.into())
+    }
 }
 
 #[derive(Serialize)]
@@ -187,6 +262,18 @@ struct GraphqlData {
 }
 
 #[derive(Deserialize)]
+struct MediaGraphqlResponse {
+    data: Option<MediaGraphqlData>,
+    errors: Option<Vec<GraphqlError>>,
+}
+
+#[derive(Deserialize)]
+struct MediaGraphqlData {
+    #[serde(rename = "Media")]
+    media: MediaPayload,
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct PagePayload {
     page_info: PageInfo,
@@ -215,6 +302,8 @@ struct MediaPayload {
     popularity: Option<u32>,
     trending: Option<u32>,
     season_year: Option<u16>,
+    #[serde(default)]
+    synonyms: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -242,11 +331,26 @@ impl From<MediaPayload> for DiscoveryAnime {
             .or_else(|| media.title.native.clone())
             .unwrap_or_else(|| format!("AniList #{}", media.id));
         let title = media.title.english.clone().unwrap_or_else(|| search_title.clone());
+        let mut seen_titles = HashSet::new();
+        let search_titles =
+            [Some(search_title.clone()), media.title.english.clone(), media.title.romaji.clone(), media.title.native.clone()]
+                .into_iter()
+                .flatten()
+                .chain(media.synonyms)
+                .filter(|title| !title.trim().is_empty())
+                .filter(|title| seen_titles.insert(title.to_lowercase()))
+                .collect::<Vec<_>>();
         Self {
             anilist_id: media.id,
             title,
             search_title,
-            description: clean_description(media.description.as_deref().unwrap_or("Sinopse ainda não disponível.")),
+            search_titles,
+            description: clean_description(
+                media
+                    .description
+                    .as_deref()
+                    .unwrap_or_else(|| text("Sinopse ainda não disponível.", "Synopsis is not available yet.")),
+            ),
             cover_url: media.cover_image.extra_large.or(media.cover_image.large).unwrap_or_default(),
             cover_color: media.cover_image.color,
             genres: media.genres.into_iter().map(|genre| localized_genre(&genre).to_string()).collect(),
@@ -284,22 +388,22 @@ fn clean_description(value: &str) -> String {
 
 fn localized_status(value: Option<&str>) -> String {
     match value {
-        Some("RELEASING") => "Em lançamento",
-        Some("FINISHED") => "Completo",
-        Some("NOT_YET_RELEASED") => "Em breve",
-        Some("CANCELLED") => "Cancelado",
-        Some("HIATUS") => "Em hiato",
-        _ => "Status desconhecido",
+        Some("RELEASING") => text("Em lançamento", "Releasing"),
+        Some("FINISHED") => text("Completo", "Finished"),
+        Some("NOT_YET_RELEASED") => text("Em breve", "Not yet released"),
+        Some("CANCELLED") => text("Cancelado", "Cancelled"),
+        Some("HIATUS") => text("Em hiato", "Hiatus"),
+        _ => text("Status desconhecido", "Unknown status"),
     }
     .to_string()
 }
 
 fn localized_format(value: Option<&str>) -> &'static str {
     match value {
-        Some("MOVIE") => "Filme",
-        Some("TV_SHORT") => "Curta de TV",
-        Some("SPECIAL") => "Especial",
-        Some("MUSIC") => "Clipe musical",
+        Some("MOVIE") => text("Filme", "Movie"),
+        Some("TV_SHORT") => text("Curta de TV", "TV short"),
+        Some("SPECIAL") => text("Especial", "Special"),
+        Some("MUSIC") => text("Clipe musical", "Music"),
         Some("ONA") => "ONA",
         Some("OVA") => "OVA",
         Some("TV") => "TV",
@@ -309,20 +413,20 @@ fn localized_format(value: Option<&str>) -> &'static str {
 
 fn localized_genre(value: &str) -> &str {
     match value {
-        "Action" => "Ação",
-        "Adventure" => "Aventura",
-        "Comedy" => "Comédia",
-        "Fantasy" => "Fantasia",
-        "Horror" => "Terror",
-        "Mahou Shoujo" => "Garota mágica",
-        "Music" => "Música",
-        "Mystery" => "Mistério",
-        "Psychological" => "Psicológico",
-        "Sci-Fi" => "Ficção científica",
-        "Slice of Life" => "Cotidiano",
-        "Sports" => "Esportes",
-        "Supernatural" => "Sobrenatural",
-        "Thriller" => "Suspense",
+        "Action" => text("Ação", "Action"),
+        "Adventure" => text("Aventura", "Adventure"),
+        "Comedy" => text("Comédia", "Comedy"),
+        "Fantasy" => text("Fantasia", "Fantasy"),
+        "Horror" => text("Terror", "Horror"),
+        "Mahou Shoujo" => text("Garota mágica", "Mahou Shoujo"),
+        "Music" => text("Música", "Music"),
+        "Mystery" => text("Mistério", "Mystery"),
+        "Psychological" => text("Psicológico", "Psychological"),
+        "Sci-Fi" => text("Ficção científica", "Sci-Fi"),
+        "Slice of Life" => text("Cotidiano", "Slice of Life"),
+        "Sports" => text("Esportes", "Sports"),
+        "Supernatural" => text("Sobrenatural", "Supernatural"),
+        "Thriller" => text("Suspense", "Thriller"),
         other => other,
     }
 }
@@ -345,6 +449,7 @@ mod tests {
                     "media": [{
                         "id": 1,
                         "title": { "romaji": "Sousou no Frieren", "english": "Frieren", "native": null },
+                        "synonyms": ["Frieren: Beyond Journey's End"],
                         "description": "Uma <i>jornada</i>.<br><br>(Source: Test)",
                         "format": "TV",
                         "status": "FINISHED",
@@ -368,5 +473,6 @@ mod tests {
         assert_eq!("Frieren", page.items[0].title);
         assert_eq!("Uma jornada. (Source: Test)", page.items[0].description);
         assert_eq!(Some(91), page.items[0].score);
+        assert!(page.items[0].search_titles.iter().any(|title| title == "Frieren: Beyond Journey's End"));
     }
 }
