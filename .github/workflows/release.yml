@@ -54,7 +54,7 @@ jobs:
         shell: bash
         run: sha256sum anime-tui-${{ env.RELEASE_VERSION }}-${{ matrix.targets.target }}.*
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-${{ matrix.targets.target }}
           path: |
